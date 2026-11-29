@@ -75,6 +75,7 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
 
 builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>();
 builder.Services.AddScoped<AccountRegistrationService>();
+builder.Services.AddScoped<ProfileOnboardingService>();
 
 var app = builder.Build();
 
