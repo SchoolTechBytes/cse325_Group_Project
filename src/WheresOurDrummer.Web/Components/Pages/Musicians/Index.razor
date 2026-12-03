@@ -1,6 +1,136 @@
 @page "/musicians"
+@using Microsoft.EntityFrameworkCore
+@using WheresOurDrummer.Web.Data
+@inject ApplicationDbContext Db
 
 <PageTitle>Musicians | @AppInfo.Name</PageTitle>
 
-<h1>Musicians</h1>
-<p>Coming soon: owned by Slice B.</p>
+<section class="directory-page">
+    <div class="page-heading">
+        <div>
+            <p class="eyebrow">THE MUSICIAN DIRECTORY</p>
+            <h1>Find your next bandmate.</h1>
+            <p class="page-lead">Discover local players by name, instrument, genre, or location.</p>
+        </div>
+        <a class="button" href="/musicians/create">Create / edit my profile</a>
+    </div>
+
+    <div class="directory-search">
+        <label for="musician-search">Search musicians</label>
+        <input id="musician-search" class="form-control" placeholder="Try 'drummer', 'Santiago', or 'jazz'..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
+    </div>
+
+    @if (_loading)
+    {
+        <p class="muted-copy">Loading musicians…</p>
+    }
+    else if (_musicians.Count == 0)
+    {
+        <div class="empty-state">
+            <h2>No musician profiles yet</h2>
+            <p>Be the first musician to introduce yourself to the community.</p>
+            <a class="button" href="/musicians/create">Create a profile</a>
+        </div>
+    }
+    else if (FilteredMusicians.Count == 0)
+    {
+        <div class="empty-state">
+            <h2>No musicians match your search</h2>
+            <p>Try another name, instrument, genre, or location.</p>
+            <button class="button button--secondary" type="button" @onclick="ClearSearch">Clear search</button>
+        </div>
+    }
+    else
+    {
+        <div class="profile-grid">
+            @foreach (var musician in PagedMusicians)
+            {
+                <article class="profile-card" @key="musician.Id">
+                    <div class="profile-card__top">
+                        <div class="avatar avatar--musician">@Initials(musician.DisplayName)</div>
+                        <div>
+                            <h2><a href="/musicians/@musician.Id">@musician.DisplayName</a></h2>
+                            <p class="muted-copy">@(string.IsNullOrWhiteSpace(musician.Location) ? "Location not specified" : musician.Location)</p>
+                        </div>
+                    </div>
+                    <p class="profile-card__bio">@(string.IsNullOrWhiteSpace(musician.Bio) ? "This musician hasn't added a bio yet." : musician.Bio)</p>
+                    @if (musician.Instruments.Count > 0)
+                    {
+                        <div class="tag-list">
+                            @foreach (var instrument in musician.Instruments.Take(4))
+                            {
+                                <span class="tag">@instrument.Name</span>
+                            }
+                        </div>
+                    }
+                    @if (musician.Genres.Count > 0)
+                    {
+                        <p class="card-meta">Genres: @string.Join(", ", musician.Genres.Select(g => g.Name))</p>
+                    }
+                    <a class="text-link" href="/musicians/@musician.Id">View musician profile →</a>
+                </article>
+            }
+        </div>
+
+        @if (TotalPages > 1)
+        {
+            <nav class="pagination" aria-label="Musician directory pages">
+            <span class="pagination__summary">Showing @FirstItem–@LastItem of @FilteredMusicians.Count musicians</span>
+            <div class="pagination__controls">
+                <button class="button button--secondary" type="button" @onclick="PreviousPage" disabled="@(_currentPage == 1)">Previous</button>
+                <span class="pagination__page">Page @_currentPage of @TotalPages</span>
+                <button class="button button--secondary" type="button" @onclick="NextPage" disabled="@(_currentPage >= TotalPages)">Next</button>
+            </div>
+            </nav>
+        }
+    }
+</section>
+
+@code {
+    private const int PageSize = 6;
+    private List<MusicianProfile> _musicians = [];
+    private string _search = string.Empty;
+    private bool _loading = true;
+    private int _currentPage = 1;
+
+    private List<MusicianProfile> FilteredMusicians => string.IsNullOrWhiteSpace(_search)
+        ? _musicians
+        : _musicians.Where(m =>
+            m.DisplayName.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            || (m.Location?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (m.Bio?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false)
+            || m.Instruments.Any(i => i.Name.Contains(_search, StringComparison.OrdinalIgnoreCase))
+            || m.Genres.Any(g => g.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)))
+          .ToList();
+
+    private List<MusicianProfile> PagedMusicians => FilteredMusicians
+        .Skip((_currentPage - 1) * PageSize)
+        .Take(PageSize)
+        .ToList();
+
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(FilteredMusicians.Count / (double)PageSize));
+    private int FirstItem => ((_currentPage - 1) * PageSize) + 1;
+    private int LastItem => Math.Min(_currentPage * PageSize, FilteredMusicians.Count);
+
+    private void ResetPage() => _currentPage = 1;
+    private void ClearSearch()
+    {
+        _search = string.Empty;
+        ResetPage();
+    }
+    private void PreviousPage() { if (_currentPage > 1) _currentPage--; }
+    private void NextPage() { if (_currentPage < TotalPages) _currentPage++; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _musicians = await Db.MusicianProfiles
+            .AsNoTracking()
+            .Include(m => m.Instruments)
+            .Include(m => m.Genres)
+            .OrderBy(m => m.DisplayName)
+            .ToListAsync();
+        _loading = false;
+    }
+
+    private static string Initials(string name) => string.Join("", name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpperInvariant(x[0])));
+}

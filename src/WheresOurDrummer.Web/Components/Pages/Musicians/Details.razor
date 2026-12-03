@@ -1,0 +1,68 @@
+@page "/musicians/{Id:int}"
+@using Microsoft.EntityFrameworkCore
+@using WheresOurDrummer.Web.Data
+@inject ApplicationDbContext Db
+
+<PageTitle>@(_profile?.DisplayName ?? "Musician") | @AppInfo.Name</PageTitle>
+
+@if (_loading)
+{
+    <p class="muted-copy">Loading musician profile…</p>
+}
+else if (_profile is null)
+{
+    <div class="empty-state"><h1>Musician not found</h1><p>This profile may have been removed or the link may be incorrect.</p><a class="button" href="/musicians">Browse musicians</a></div>
+}
+else
+{
+    <section class="profile-detail">
+        <a class="back-link" href="/musicians">← All musicians</a>
+        <div class="detail-hero">
+            <div class="avatar avatar--large avatar--musician">@Initials(_profile.DisplayName)</div>
+            <div class="detail-hero__content">
+                <p class="eyebrow">MUSICIAN PROFILE</p>
+                <h1>@_profile.DisplayName</h1>
+                <p class="detail-location">⌖ @(string.IsNullOrWhiteSpace(_profile.Location) ? "Location not specified" : _profile.Location)</p>
+                @if (!string.IsNullOrWhiteSpace(_profile.ExperienceLevel)) { <span class="tag tag--accent">@_profile.ExperienceLevel</span> }
+            </div>
+            <OwnerOnlyEdit OwnerId="@_profile.UserId"><a class="button" href="/musicians/create">Edit profile</a></OwnerOnlyEdit>
+        </div>
+
+        <div class="detail-columns">
+            <div class="detail-main">
+                <section class="detail-section"><h2>About</h2><p class="preserve-lines">@(string.IsNullOrWhiteSpace(_profile.Bio) ? "This musician hasn't added a bio yet." : _profile.Bio)</p></section>
+                <section class="detail-section"><h2>Music samples</h2>
+                    @if (_profile.SampleLinks.Count == 0) { <p class="muted-copy">No music samples have been added yet.</p> }
+                    else { <ul class="sample-list">@foreach (var sample in _profile.SampleLinks) { <li><a href="@sample.Url" target="_blank" rel="noopener noreferrer">@sample.Title ↗</a></li> }</ul> }
+                </section>
+            </div>
+            <aside class="detail-sidebar">
+                <section class="detail-section"><h2>Instruments</h2>
+                    @if (_profile.Instruments.Count == 0) { <p class="muted-copy">Not specified</p> }
+                    else { <div class="tag-list">@foreach (var item in _profile.Instruments) { <span class="tag">@item.Name</span> }</div> }
+                </section>
+                <section class="detail-section"><h2>Genres</h2>
+                    @if (_profile.Genres.Count == 0) { <p class="muted-copy">Not specified</p> }
+                    else { <div class="tag-list">@foreach (var item in _profile.Genres) { <span class="tag">@item.Name</span> }</div> }
+                </section>
+            </aside>
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private MusicianProfile? _profile;
+    private bool _loading = true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _profile = await Db.MusicianProfiles.AsNoTracking()
+            .Include(x => x.Instruments).Include(x => x.Genres).Include(x => x.SampleLinks)
+            .SingleOrDefaultAsync(x => x.Id == Id);
+        _loading = false;
+    }
+
+    private static string Initials(string name) => string.Join("", name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpperInvariant(x[0])));
+}
