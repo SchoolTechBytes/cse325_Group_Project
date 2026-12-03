@@ -1,11 +1,211 @@
 @page "/musicians/create"
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
 @using WheresOurDrummer.Web.Data
 @attribute [Authorize(Roles = AppRoles.Musician)]
+@inject ApplicationDbContext Db
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Navigation
 
-@* Route is fixed by ProfileRoutes.CreateMusician (new musicians land here after login). *@
+<PageTitle>@(_profile is null ? "Create your musician profile" : "Edit your musician profile") | @AppInfo.Name</PageTitle>
 
-<PageTitle>Create your musician profile | @AppInfo.Name</PageTitle>
+<section class="form-page">
+    <a class="back-link" href="/musicians">← Back to musicians</a>
+    <p class="eyebrow">YOUR MUSICIAN PROFILE</p>
+    <h1>@(_profile is null ? "Put your sound out there." : "Update your musician profile.")</h1>
+    <p class="page-lead">Give bands a better idea of who you are, what you play, and the music you love.</p>
 
-<h1>Create your musician profile</h1>
-<p>Coming soon: owned by Slice B.</p>
+    @if (_loading)
+    {
+        <p class="muted-copy">Loading your profile…</p>
+    }
+    else
+    {
+        <EditForm Model="_model" OnValidSubmit="SaveAsync" FormName="musician-profile">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="validation-summary" />
+            <div class="form-panel">
+                <div class="form-section">
+                    <h2>About you</h2>
+                    <div class="form-field">
+                        <label for="display-name">Display name *</label>
+                        <InputText id="display-name" class="form-control" @bind-Value="_model.DisplayName" maxlength="100" />
+                        <ValidationMessage For="() => _model.DisplayName" />
+                    </div>
+                    <div class="form-field">
+                        <label for="location">Location</label>
+                        <InputText id="location" class="form-control" @bind-Value="_model.Location" maxlength="200" placeholder="City, region" />
+                    </div>
+                    <div class="form-field">
+                        <label for="experience">Experience level</label>
+                        <InputSelect id="experience" class="form-select" @bind-Value="_model.ExperienceLevel">
+                            <option value="">Select your experience</option>
+                            <option>Beginner</option><option>Intermediate</option><option>Advanced</option><option>Professional</option>
+                        </InputSelect>
+                    </div>
+                    <div class="form-field">
+                        <label for="bio">Bio</label>
+                        <InputTextArea id="bio" class="form-control" @bind-Value="_model.Bio" maxlength="2000" rows="5" placeholder="Tell bands about your musical background, influences, and what you're looking for..." />
+                        <small>@(_model.Bio?.Length ?? 0)/2000 characters</small>
+                    </div>
+                </div>
+
+                <div class="form-section">
+                    <h2>What do you play?</h2>
+                    <p class="muted-copy">Choose all instruments that apply.</p>
+                    <div class="choice-grid">
+                        @foreach (var instrument in _instruments)
+                        {
+                            <label class="choice-item" @key="instrument.Id">
+                                <input type="checkbox" checked="@_selectedInstrumentIds.Contains(instrument.Id)" @onchange="e => Toggle(_selectedInstrumentIds, instrument.Id, e)" />
+                                <span>@instrument.Name</span>
+                            </label>
+                        }
+                    </div>
+                </div>
+
+                <div class="form-section">
+                    <h2>Your genres</h2>
+                    <p class="muted-copy">Select the styles you play or want to explore.</p>
+                    <div class="choice-grid">
+                        @foreach (var genre in _genres)
+                        {
+                            <label class="choice-item" @key="genre.Id">
+                                <input type="checkbox" checked="@_selectedGenreIds.Contains(genre.Id)" @onchange="e => Toggle(_selectedGenreIds, genre.Id, e)" />
+                                <span>@genre.Name</span>
+                            </label>
+                        }
+                    </div>
+                </div>
+
+                <div class="form-section">
+                    <h2>Music sample (optional)</h2>
+                    <div class="form-field">
+                        <label for="sample-title">Link title</label>
+                        <InputText id="sample-title" class="form-control" @bind-Value="_model.SampleTitle" maxlength="150" placeholder="Live session, demo, portfolio..." />
+                    </div>
+                    <div class="form-field">
+                        <label for="sample-url">URL</label>
+                        <InputText id="sample-url" class="form-control" @bind-Value="_model.SampleUrl" maxlength="500" placeholder="https://..." />
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button class="button" type="submit" disabled="@_saving">@(_saving ? "Saving…" : "Save profile")</button>
+                    <a class="button button--secondary" href="/musicians">Cancel</a>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(_error))
+                {
+                    <p class="form-error" role="alert">@_error</p>
+                }
+            </div>
+        </EditForm>
+    }
+</section>
+
+@code {
+    private readonly ProfileInput _model = new();
+    private List<Instrument> _instruments = [];
+    private List<Genre> _genres = [];
+    private readonly HashSet<int> _selectedInstrumentIds = [];
+    private readonly HashSet<int> _selectedGenreIds = [];
+    private MusicianProfile? _profile;
+    private string? _userId;
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+        _userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(_userId))
+        {
+            _error = "Your account could not be identified. Please sign in again.";
+            _loading = false;
+            return;
+        }
+
+        _instruments = await Db.Instruments.AsNoTracking().OrderBy(x => x.Name).ToListAsync();
+        _genres = await Db.Genres.AsNoTracking().OrderBy(x => x.Name).ToListAsync();
+        _profile = await Db.MusicianProfiles
+            .Include(x => x.Instruments).Include(x => x.Genres).Include(x => x.SampleLinks)
+            .SingleOrDefaultAsync(x => x.UserId == _userId);
+
+        if (_profile is not null)
+        {
+            _model.DisplayName = _profile.DisplayName;
+            _model.Bio = _profile.Bio;
+            _model.Location = _profile.Location;
+            _model.ExperienceLevel = _profile.ExperienceLevel;
+            foreach (var item in _profile.Instruments) _selectedInstrumentIds.Add(item.Id);
+            foreach (var item in _profile.Genres) _selectedGenreIds.Add(item.Id);
+            var sample = _profile.SampleLinks.FirstOrDefault();
+            if (sample is not null) { _model.SampleTitle = sample.Title; _model.SampleUrl = sample.Url; }
+        }
+        else if (user.Identity?.Name is not null)
+        {
+            _model.DisplayName = user.Identity.Name;
+        }
+
+        _loading = false;
+    }
+
+    private static void Toggle(HashSet<int> selected, int id, ChangeEventArgs args)
+    {
+        if (args.Value is bool isChecked && isChecked) selected.Add(id);
+        else selected.Remove(id);
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _error = null;
+        try
+        {
+            // The owner id comes from the authenticated Identity principal, never from form input.
+            if (string.IsNullOrWhiteSpace(_userId)) throw new InvalidOperationException("You must be signed in to save a profile.");
+            var profile = _profile ?? new MusicianProfile { UserId = _userId, CreatedAt = DateTime.UtcNow };
+            if (profile.UserId != _userId) throw new UnauthorizedAccessException("You can only edit your own musician profile.");
+
+            profile.DisplayName = _model.DisplayName.Trim();
+            profile.Bio = NullIfEmpty(_model.Bio);
+            profile.Location = NullIfEmpty(_model.Location);
+            profile.ExperienceLevel = NullIfEmpty(_model.ExperienceLevel);
+            profile.Instruments = await Db.Instruments.Where(x => _selectedInstrumentIds.Contains(x.Id)).ToListAsync();
+            profile.Genres = await Db.Genres.Where(x => _selectedGenreIds.Contains(x.Id)).ToListAsync();
+
+            if (!string.IsNullOrWhiteSpace(_model.SampleTitle) && !string.IsNullOrWhiteSpace(_model.SampleUrl))
+            {
+                if (!Uri.TryCreate(_model.SampleUrl, UriKind.Absolute, out var sampleUri) || (sampleUri.Scheme != Uri.UriSchemeHttp && sampleUri.Scheme != Uri.UriSchemeHttps))
+                    throw new InvalidOperationException("The sample link must be a valid http or https URL.");
+                var existing = profile.SampleLinks.FirstOrDefault();
+                if (existing is null) profile.SampleLinks.Add(new SampleLink { Title = _model.SampleTitle.Trim(), Url = _model.SampleUrl.Trim() });
+                else { existing.Title = _model.SampleTitle.Trim(); existing.Url = _model.SampleUrl.Trim(); }
+            }
+
+            if (_profile is null) Db.MusicianProfiles.Add(profile);
+            await Db.SaveChangesAsync();
+            Navigation.NavigateTo($"/musicians/{profile.Id}");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or DbUpdateException)
+        {
+            _error = ex.Message;
+        }
+        finally { _saving = false; }
+    }
+
+    private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private sealed class ProfileInput
+    {
+        [Required, StringLength(100, MinimumLength = 2)] public string DisplayName { get; set; } = string.Empty;
+        [StringLength(2000)] public string? Bio { get; set; }
+        [StringLength(200)] public string? Location { get; set; }
+        [StringLength(50)] public string? ExperienceLevel { get; set; }
+        [StringLength(150)] public string? SampleTitle { get; set; }
+        [StringLength(500)] public string? SampleUrl { get; set; }
+    }
+}

@@ -1,11 +1,150 @@
 @page "/bands/create"
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
 @using WheresOurDrummer.Web.Data
 @attribute [Authorize(Roles = AppRoles.Band)]
+@inject ApplicationDbContext Db
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Navigation
 
-@* Route is fixed by ProfileRoutes.CreateBand (new band accounts land here after login). *@
+<PageTitle>@(_profile is null ? "Create your band profile" : "Edit your band profile") | @AppInfo.Name</PageTitle>
 
-<PageTitle>Create your band profile | @AppInfo.Name</PageTitle>
+<section class="form-page">
+    <a class="back-link" href="/bands">← Back to bands</a>
+    <p class="eyebrow">YOUR BAND PROFILE</p>
+    <h1>@(_profile is null ? "Introduce your band." : "Update your band's profile.")</h1>
+    <p class="page-lead">Share your sound and give musicians a reason to get in touch.</p>
 
-<h1>Create your band profile</h1>
-<p>Coming soon: owned by Slice C.</p>
+    @if (_loading)
+    {
+        <p class="muted-copy">Loading your band profile…</p>
+    }
+    else
+    {
+        <EditForm Model="_model" OnValidSubmit="SaveAsync" FormName="band-profile">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="validation-summary" />
+            <div class="form-panel">
+                <div class="form-section">
+                    <h2>About your band</h2>
+                    <div class="form-field">
+                        <label for="band-name">Band name *</label>
+                        <InputText id="band-name" class="form-control" @bind-Value="_model.Name" maxlength="100" />
+                        <ValidationMessage For="() => _model.Name" />
+                    </div>
+                    <div class="form-field">
+                        <label for="band-location">Location</label>
+                        <InputText id="band-location" class="form-control" @bind-Value="_model.Location" maxlength="200" placeholder="City, region" />
+                    </div>
+                    <div class="form-field">
+                        <label for="band-bio">Band description</label>
+                        <InputTextArea id="band-bio" class="form-control" @bind-Value="_model.Bio" maxlength="2000" rows="6" placeholder="Tell musicians about your sound, members, influences, and what you're working on..." />
+                        <small>@(_model.Bio?.Length ?? 0)/2000 characters</small>
+                    </div>
+                </div>
+
+                <div class="form-section">
+                    <h2>Genres</h2>
+                    <p class="muted-copy">Select the styles that best describe your band.</p>
+                    <div class="choice-grid">
+                        @foreach (var genre in _genres)
+                        {
+                            <label class="choice-item" @key="genre.Id">
+                                <input type="checkbox" checked="@_selectedGenreIds.Contains(genre.Id)" @onchange="e => Toggle(genre.Id, e)" />
+                                <span>@genre.Name</span>
+                            </label>
+                        }
+                    </div>
+                </div>
+
+                <div class="form-actions">
+                    <button class="button" type="submit" disabled="@_saving">@(_saving ? "Saving…" : "Save band profile")</button>
+                    <a class="button button--secondary" href="/bands">Cancel</a>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(_error))
+                {
+                    <p class="form-error" role="alert">@_error</p>
+                }
+            </div>
+        </EditForm>
+    }
+</section>
+
+@code {
+    private readonly BandInput _model = new();
+    private List<Genre> _genres = [];
+    private readonly HashSet<int> _selectedGenreIds = [];
+    private BandProfile? _profile;
+    private string? _userId;
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+        _userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(_userId))
+        {
+            _error = "Your account could not be identified. Please sign in again.";
+            _loading = false;
+            return;
+        }
+
+        _genres = await Db.Genres.AsNoTracking().OrderBy(x => x.Name).ToListAsync();
+        _profile = await Db.BandProfiles.Include(x => x.Genres)
+            .SingleOrDefaultAsync(x => x.UserId == _userId);
+        if (_profile is not null)
+        {
+            _model.Name = _profile.Name;
+            _model.Bio = _profile.Bio;
+            _model.Location = _profile.Location;
+            foreach (var genre in _profile.Genres) _selectedGenreIds.Add(genre.Id);
+        }
+        _loading = false;
+    }
+
+    private void Toggle(int id, ChangeEventArgs args)
+    {
+        if (args.Value is bool isChecked && isChecked) _selectedGenreIds.Add(id);
+        else _selectedGenreIds.Remove(id);
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _error = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_userId)) throw new InvalidOperationException("You must be signed in to save a band profile.");
+            var profile = _profile ?? new BandProfile { UserId = _userId };
+            if (profile.UserId != _userId) throw new UnauthorizedAccessException("You can only edit your own band profile.");
+
+            profile.Name = _model.Name.Trim();
+            profile.Bio = NullIfEmpty(_model.Bio);
+            profile.Location = NullIfEmpty(_model.Location);
+            profile.Genres = await Db.Genres.Where(x => _selectedGenreIds.Contains(x.Id)).ToListAsync();
+
+            if (_profile is null) Db.BandProfiles.Add(profile);
+            await Db.SaveChangesAsync();
+            Navigation.NavigateTo($"/bands/{profile.Id}");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or DbUpdateException)
+        {
+            _error = ex.Message;
+        }
+        finally { _saving = false; }
+    }
+
+    private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private sealed class BandInput
+    {
+        [Required, StringLength(100, MinimumLength = 2)] public string Name { get; set; } = string.Empty;
+        [StringLength(2000)] public string? Bio { get; set; }
+        [StringLength(200)] public string? Location { get; set; }
+    }
+}
