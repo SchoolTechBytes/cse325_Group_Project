@@ -1,6 +1,130 @@
 @page "/bands"
+@using Microsoft.EntityFrameworkCore
+@using WheresOurDrummer.Web.Data
+@inject ApplicationDbContext Db
 
 <PageTitle>Bands | @AppInfo.Name</PageTitle>
 
-<h1>Bands</h1>
-<p>Coming soon: owned by Slice C.</p>
+<section class="directory-page">
+    <div class="page-heading">
+        <div>
+            <p class="eyebrow">THE BAND DIRECTORY</p>
+            <h1>Meet the bands making noise.</h1>
+            <p class="page-lead">Explore local bands, their sound, and the musicians they are looking for.</p>
+        </div>
+        <a class="button" href="/bands/create">Create / edit my band profile</a>
+    </div>
+
+    <div class="directory-search">
+        <label for="band-search">Search bands</label>
+        <input id="band-search" class="form-control" placeholder="Try a band name, genre, or location..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
+    </div>
+
+    @if (_loading)
+    {
+        <p class="muted-copy">Loading bands…</p>
+    }
+    else if (_bands.Count == 0)
+    {
+        <div class="empty-state">
+            <h2>No band profiles yet</h2>
+            <p>Create your band's profile so local musicians can discover you.</p>
+            <a class="button" href="/bands/create">Create a band profile</a>
+        </div>
+    }
+    else if (FilteredBands.Count == 0)
+    {
+        <div class="empty-state">
+            <h2>No bands match your search</h2>
+            <p>Try another band name, genre, or location.</p>
+            <button class="button button--secondary" type="button" @onclick="ClearSearch">Clear search</button>
+        </div>
+    }
+    else
+    {
+        <div class="profile-grid">
+            @foreach (var band in PagedBands)
+            {
+                <article class="profile-card" @key="band.Id">
+                    <div class="profile-card__top">
+                        <div class="avatar avatar--band">♫</div>
+                        <div>
+                            <h2><a href="/bands/@band.Id">@band.Name</a></h2>
+                            <p class="muted-copy">@(string.IsNullOrWhiteSpace(band.Location) ? "Location not specified" : band.Location)</p>
+                        </div>
+                    </div>
+                    <p class="profile-card__bio">@(string.IsNullOrWhiteSpace(band.Bio) ? "This band hasn't added a description yet." : band.Bio)</p>
+                    @if (band.Genres.Count > 0)
+                    {
+                        <div class="tag-list">
+                            @foreach (var genre in band.Genres.Take(5))
+                            {
+                                <span class="tag">@genre.Name</span>
+                            }
+                        </div>
+                    }
+                    <p class="card-meta">@(band.Listings.Count) open position(s) / listing(s)</p>
+                    <a class="text-link" href="/bands/@band.Id">View band profile →</a>
+                </article>
+            }
+        </div>
+
+        @if (TotalPages > 1)
+        {
+            <nav class="pagination" aria-label="Band directory pages">
+            <span class="pagination__summary">Showing @FirstItem–@LastItem of @FilteredBands.Count bands</span>
+            <div class="pagination__controls">
+                <button class="button button--secondary" type="button" @onclick="PreviousPage" disabled="@(_currentPage == 1)">Previous</button>
+                <span class="pagination__page">Page @_currentPage of @TotalPages</span>
+                <button class="button button--secondary" type="button" @onclick="NextPage" disabled="@(_currentPage >= TotalPages)">Next</button>
+            </div>
+            </nav>
+        }
+    }
+</section>
+
+@code {
+    private const int PageSize = 6;
+    private List<BandProfile> _bands = [];
+    private string _search = string.Empty;
+    private bool _loading = true;
+    private int _currentPage = 1;
+
+    private List<BandProfile> FilteredBands => string.IsNullOrWhiteSpace(_search)
+        ? _bands
+        : _bands.Where(b =>
+            b.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            || (b.Location?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (b.Bio?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false)
+            || b.Genres.Any(g => g.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)))
+          .ToList();
+
+    private List<BandProfile> PagedBands => FilteredBands
+        .Skip((_currentPage - 1) * PageSize)
+        .Take(PageSize)
+        .ToList();
+
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(FilteredBands.Count / (double)PageSize));
+    private int FirstItem => ((_currentPage - 1) * PageSize) + 1;
+    private int LastItem => Math.Min(_currentPage * PageSize, FilteredBands.Count);
+
+    private void ResetPage() => _currentPage = 1;
+    private void ClearSearch()
+    {
+        _search = string.Empty;
+        ResetPage();
+    }
+    private void PreviousPage() { if (_currentPage > 1) _currentPage--; }
+    private void NextPage() { if (_currentPage < TotalPages) _currentPage++; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _bands = await Db.BandProfiles
+            .AsNoTracking()
+            .Include(b => b.Genres)
+            .Include(b => b.Listings.Where(l => l.IsOpen))
+            .OrderBy(b => b.Name)
+            .ToListAsync();
+        _loading = false;
+    }
+}
