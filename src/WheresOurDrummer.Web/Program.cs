@@ -90,6 +90,7 @@ builder
 builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>();
 builder.Services.AddScoped<AccountRegistrationService>();
 builder.Services.AddScoped<ProfileOnboardingService>();
+builder.Services.AddScoped<ListingService>();
 
 var app = builder.Build();
 

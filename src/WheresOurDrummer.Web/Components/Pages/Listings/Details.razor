@@ -1,0 +1,70 @@
+@page "/listings/{Id:int}"
+@using WheresOurDrummer.Web.Services
+@inject ListingService Listings
+
+@if (loaded && listing is null)
+{
+    <PageTitle>Listing not found | @AppInfo.Name</PageTitle>
+
+    <h1>Listing not found</h1>
+    <p>This listing does not exist or has been removed.</p>
+    <p><a href="listings">Back to all listings</a></p>
+}
+else if (listing is null)
+{
+    <PageTitle>Listing | @AppInfo.Name</PageTitle>
+    <p role="status">Loading listing…</p>
+}
+else
+{
+    <PageTitle>@listing.Title | @AppInfo.Name</PageTitle>
+
+    <p><a href="listings">&larr; Back to all listings</a></p>
+
+    <article class="listing-detail">
+        <h1>@listing.Title</h1>
+        <p class="card__meta">Posted by @listing.BandName</p>
+
+        @if (!listing.IsOpen)
+        {
+            <p class="notice" role="status">This listing is closed and no longer accepting inquiries.</p>
+        }
+
+        <dl class="detail-list">
+            <dt>Instrument</dt>
+            <dd>@listing.Instrument</dd>
+            <dt>Genre</dt>
+            <dd>@listing.Genre</dd>
+            <dt>Type</dt>
+            <dd>@listing.ListingType</dd>
+            <dt>Location</dt>
+            <dd>@(listing.Location ?? listing.BandLocation ?? "Not specified")</dd>
+            <dt>Posted</dt>
+            <dd><time datetime="@listing.CreatedAt.ToString("yyyy-MM-dd")">@listing.CreatedAt.ToString("MMMM d, yyyy")</time></dd>
+        </dl>
+
+        <h2>About this opening</h2>
+        @if (string.IsNullOrWhiteSpace(listing.Description))
+        {
+            <p>No description provided.</p>
+        }
+        else
+        {
+            <p class="listing-detail__description">@listing.Description</p>
+        }
+    </article>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private ListingDetail? listing;
+    private bool loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loaded = false;
+        listing = await Listings.GetListingAsync(Id);
+        loaded = true;
+    }
+}
