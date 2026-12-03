@@ -1,6 +1,62 @@
 @page "/listings"
+@using WheresOurDrummer.Web.Services
+@inject ListingService Listings
 
 <PageTitle>Listings | @AppInfo.Name</PageTitle>
 
-<h1>Listings</h1>
-<p>Coming soon: owned by Slice C.</p>
+<h1>Open listings</h1>
+<p>Bands looking for a new or temporary member.</p>
+
+@if (listings is null)
+{
+    <p role="status">Loading listings…</p>
+}
+else if (listings.Count == 0)
+{
+    <p role="status">There are no open listings right now. Check back soon.</p>
+}
+else
+{
+    <p role="status" class="visually-hidden">@listings.Count open @(listings.Count == 1 ? "listing" : "listings")</p>
+    <ul class="card-grid" aria-label="Open listings">
+        @foreach (var listing in listings)
+        {
+            <li class="card">
+                <h2 class="card__title">
+                    @* Whole card is clickable via the stretched link; only the title is announced. *@
+                    <a class="card__link" href="listings/@listing.Id">@listing.Title</a>
+                </h2>
+                <p class="card__meta">@listing.BandName</p>
+                <ul class="badge-list" aria-label="Details">
+                    <li class="badge">@listing.Instrument</li>
+                    <li class="badge">@listing.Genre</li>
+                    <li class="badge badge--outline">@listing.ListingType</li>
+                </ul>
+                @if (!string.IsNullOrWhiteSpace(listing.Description))
+                {
+                    <p class="card__body">@Truncate(listing.Description, 160)</p>
+                }
+                <p class="card__footer">
+                    @if (!string.IsNullOrWhiteSpace(listing.Location))
+                    {
+                        <span>@listing.Location</span>
+                        <span aria-hidden="true"> · </span>
+                    }
+                    <span>Posted <time datetime="@listing.CreatedAt.ToString("yyyy-MM-dd")">@listing.CreatedAt.ToString("MMM d, yyyy")</time></span>
+                </p>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private List<ListingSummary>? listings;
+
+    protected override async Task OnInitializedAsync()
+    {
+        listings = await Listings.GetOpenListingsAsync();
+    }
+
+    private static string Truncate(string text, int max) =>
+        text.Length <= max ? text : text[..max].TrimEnd() + "…";
+}
