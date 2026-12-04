@@ -1,0 +1,63 @@
+@page "/listings/mine"
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using WheresOurDrummer.Web.Services
+@attribute [Authorize(Roles = AppRoles.Band)]
+@inject ListingService Listings
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Your listings | @AppInfo.Name</PageTitle>
+
+<a class="back-link" href="/listings">← Back to listings</a>
+<h1>Your listings</h1>
+<p>Every listing your band has posted, open and closed. Open one to edit, close, reopen, or delete it.</p>
+
+@if (_loading)
+{
+    <p role="status">Loading your listings…</p>
+}
+else if (!_hasBand)
+{
+    <div class="empty-state">
+        <h2>Create your band profile first</h2>
+        <p>Listings are posted under your band's name, so you'll need a band profile before you can post one.</p>
+        <a class="button" href="/@ProfileRoutes.CreateBand">Create a band profile</a>
+    </div>
+}
+else if (_listings.Count == 0)
+{
+    <div class="empty-state">
+        <h2>No listings yet</h2>
+        <p>Post a listing so musicians know who you're looking for.</p>
+        <a class="button" href="/listings/create">Post a listing</a>
+    </div>
+}
+else
+{
+    <p><a class="button" href="/listings/create">Post a listing</a></p>
+    <p role="status" class="visually-hidden">@_listings.Count @(_listings.Count == 1 ? "listing" : "listings")</p>
+    <ul class="card-grid" aria-label="Your listings">
+        @foreach (var listing in _listings)
+        {
+            <ListingCard Listing="listing" ShowStatus="true" @key="listing.Id" />
+        }
+    </ul>
+}
+
+@code {
+    private List<ListingSummary> _listings = [];
+    private bool _hasBand;
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!string.IsNullOrWhiteSpace(userId))
+        {
+            _hasBand = await Listings.GetBandProfileIdAsync(userId) is not null;
+            if (_hasBand) _listings = await Listings.GetListingsForOwnerAsync(userId);
+        }
+        _loading = false;
+    }
+}

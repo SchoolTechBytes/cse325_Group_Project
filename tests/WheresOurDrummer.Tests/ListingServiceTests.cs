@@ -169,4 +169,140 @@ public class ListingServiceTests : IAsyncLifetime
         await using var db = new ApplicationDbContext(_options);
         Assert.Null(await new ListingService(db).GetBandProfileIdAsync(userId));
     }
+
+    [Fact]
+    public async Task UpdateListing_SavesChanges_ForOwner()
+    {
+        var listing = NewListing("Old title");
+        var (_, userId) = await SeedBandWithUserAsync(listing);
+        var otherGenre = LookupSeedData.Genres[1];
+
+        await using (var db = new ApplicationDbContext(_options))
+        {
+            await new ListingService(db).UpdateListingAsync(listing.Id, userId,
+                ValidInput("  New title  ") with { GenreId = otherGenre.Id, Location = "Orem, UT" });
+        }
+
+        await using var verify = new ApplicationDbContext(_options);
+        var saved = await verify.Listings.SingleAsync(l => l.Id == listing.Id);
+        Assert.Equal("New title", saved.Title);
+        Assert.Equal(otherGenre.Id, saved.GenreId);
+        Assert.Equal("Orem, UT", saved.Location);
+        Assert.Equal(ListingType.Temporary, saved.ListingType);
+    }
+
+    [Fact]
+    public async Task UpdateListing_Throws_ForNonOwner()
+    {
+        var listing = NewListing("Not yours");
+        await SeedBandAsync(listing);
+        var (_, otherUserId) = await SeedBandWithUserAsync();
+
+        await using var db = new ApplicationDbContext(_options);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            new ListingService(db).UpdateListingAsync(listing.Id, otherUserId, ValidInput("Hijacked")));
+
+        await using var verify = new ApplicationDbContext(_options);
+        Assert.Equal("Not yours", (await verify.Listings.SingleAsync(l => l.Id == listing.Id)).Title);
+    }
+
+    [Fact]
+    public async Task SetListingOpen_ClosesAndReopens_ForOwner()
+    {
+        var listing = NewListing("Toggle me");
+        var (_, userId) = await SeedBandWithUserAsync(listing);
+
+        await using (var db = new ApplicationDbContext(_options))
+        {
+            await new ListingService(db).SetListingOpenAsync(listing.Id, userId, false);
+        }
+        await using (var db = new ApplicationDbContext(_options))
+        {
+            Assert.Empty(await new ListingService(db).GetOpenListingsAsync());
+            await new ListingService(db).SetListingOpenAsync(listing.Id, userId, true);
+        }
+
+        await using var verify = new ApplicationDbContext(_options);
+        Assert.Single(await new ListingService(verify).GetOpenListingsAsync());
+    }
+
+    [Fact]
+    public async Task SetListingOpen_Throws_ForNonOwner()
+    {
+        var listing = NewListing("Not yours");
+        await SeedBandAsync(listing);
+        var otherUserId = await SeedUserWithoutBandAsync();
+
+        await using var db = new ApplicationDbContext(_options);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            new ListingService(db).SetListingOpenAsync(listing.Id, otherUserId, false));
+    }
+
+    [Fact]
+    public async Task DeleteListing_RemovesListing_ForOwner()
+    {
+        var listing = NewListing("Delete me");
+        var (_, userId) = await SeedBandWithUserAsync(listing);
+
+        await using (var db = new ApplicationDbContext(_options))
+        {
+            await new ListingService(db).DeleteListingAsync(listing.Id, userId);
+        }
+
+        await using var verify = new ApplicationDbContext(_options);
+        Assert.Null(await new ListingService(verify).GetListingAsync(listing.Id));
+    }
+
+    [Fact]
+    public async Task DeleteListing_Throws_ForNonOwner_AndForMissingListing()
+    {
+        var listing = NewListing("Not yours");
+        await SeedBandAsync(listing);
+        var (_, otherUserId) = await SeedBandWithUserAsync();
+
+        await using var db = new ApplicationDbContext(_options);
+        var service = new ListingService(db);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.DeleteListingAsync(listing.Id, otherUserId));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.DeleteListingAsync(9999, otherUserId));
+        Assert.NotNull(await service.GetListingAsync(listing.Id));
+    }
+
+    [Fact]
+    public async Task GetListingsForOwner_IncludesClosed_AndExcludesOtherBands()
+    {
+        var (_, userId) = await SeedBandWithUserAsync(NewListing("Mine open"), NewListing("Mine closed", isOpen: false));
+        await SeedBandAsync(NewListing("Someone else's"));
+
+        await using var db = new ApplicationDbContext(_options);
+        var mine = await new ListingService(db).GetListingsForOwnerAsync(userId);
+
+        Assert.Equal(["Mine closed", "Mine open"], mine.Select(l => l.Title).Order());
+        Assert.Contains(mine, l => !l.IsOpen);
+    }
+
+    [Fact]
+    public async Task GetListingForEdit_ReturnsValues_OnlyForOwner()
+    {
+        var listing = NewListing("Editable");
+        var (_, userId) = await SeedBandWithUserAsync(listing);
+        var (_, otherUserId) = await SeedBandWithUserAsync();
+
+        await using var db = new ApplicationDbContext(_options);
+        var service = new ListingService(db);
+        var values = await service.GetListingForEditAsync(listing.Id, userId);
+        Assert.NotNull(values);
+        Assert.Equal("Editable", values.Title);
+        Assert.Null(await service.GetListingForEditAsync(listing.Id, otherUserId));
+    }
+
+    [Fact]
+    public async Task GetListing_ExposesOwnerUserId()
+    {
+        var listing = NewListing("Owned");
+        var (_, userId) = await SeedBandWithUserAsync(listing);
+
+        await using var db = new ApplicationDbContext(_options);
+        var detail = await new ListingService(db).GetListingAsync(listing.Id);
+        Assert.Equal(userId, detail!.OwnerUserId);
+    }
 }

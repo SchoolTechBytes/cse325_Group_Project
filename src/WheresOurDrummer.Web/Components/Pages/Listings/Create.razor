@@ -1,4 +1,5 @@
 @page "/listings/create"
+@page "/listings/{Id:int}/edit"
 @using System.ComponentModel.DataAnnotations
 @using System.Security.Claims
 @using Microsoft.AspNetCore.Authorization
@@ -9,17 +10,25 @@
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject NavigationManager Navigation
 
-<PageTitle>Post a listing | @AppInfo.Name</PageTitle>
+<PageTitle>@(IsEdit ? "Edit listing" : "Post a listing") | @AppInfo.Name</PageTitle>
 
 <section class="form-page">
-    <a class="back-link" href="/listings">← Back to listings</a>
-    <p class="eyebrow">NEW LISTING</p>
-    <h1>Find your next band member.</h1>
+    <a class="back-link" href="@CancelHref">@(IsEdit ? "← Back to listing" : "← Back to listings")</a>
+    <p class="eyebrow">@(IsEdit ? "EDIT LISTING" : "NEW LISTING")</p>
+    <h1>@(IsEdit ? "Edit your listing." : "Find your next band member.")</h1>
     <p class="page-lead">Tell musicians who you're looking for and what kind of commitment it is.</p>
 
     @if (_loading)
     {
         <p class="muted-copy" role="status">Loading…</p>
+    }
+    else if (IsEdit && _notFound)
+    {
+        <div class="empty-state">
+            <h2>Listing not found</h2>
+            <p>This listing doesn't exist, or it belongs to another band.</p>
+            <a class="button" href="/listings/mine">Go to your listings</a>
+        </div>
     }
     else if (_bandProfileId is null)
     {
@@ -95,8 +104,8 @@
                 </div>
 
                 <div class="form-actions">
-                    <button class="button" type="submit" disabled="@_saving">@(_saving ? "Posting…" : "Post listing")</button>
-                    <a class="button button--secondary" href="/listings">Cancel</a>
+                    <button class="button" type="submit" disabled="@_saving">@SubmitLabel</button>
+                    <a class="button button--secondary" href="@CancelHref">Cancel</a>
                 </div>
                 @if (!string.IsNullOrWhiteSpace(_error))
                 {
@@ -108,17 +117,36 @@
 </section>
 
 @code {
-    private readonly ListingInput _model = new();
+    /// <summary>Set on /listings/{Id}/edit; null on /listings/create.</summary>
+    [Parameter] public int? Id { get; set; }
+
+    private ListingInput _model = new();
     private List<Instrument> _instruments = [];
     private List<Genre> _genres = [];
     private string? _userId;
     private int? _bandProfileId;
+    private bool _notFound;
     private bool _loading = true;
     private bool _saving;
     private string? _error;
 
-    protected override async Task OnInitializedAsync()
+    private bool IsEdit => Id is not null;
+    private string CancelHref => IsEdit ? $"/listings/{Id}" : "/listings";
+    private string SubmitLabel => (IsEdit, _saving) switch
     {
+        (true, true) => "Saving…",
+        (true, false) => "Save changes",
+        (false, true) => "Posting…",
+        (false, false) => "Post listing",
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _notFound = false;
+        _error = null;
+        _model = new();
+
         var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
         _userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(_userId))
@@ -129,6 +157,27 @@
         }
 
         _bandProfileId = await Listings.GetBandProfileIdAsync(_userId);
+
+        if (Id is int id)
+        {
+            var existing = await Listings.GetListingForEditAsync(id, _userId);
+            if (existing is null)
+            {
+                _notFound = true;
+                _loading = false;
+                return;
+            }
+            _model = new ListingInput
+            {
+                Title = existing.Title,
+                Description = existing.Description,
+                Location = existing.Location,
+                ListingType = existing.ListingType,
+                InstrumentId = existing.InstrumentId,
+                GenreId = existing.GenreId,
+            };
+        }
+
         if (_bandProfileId is not null)
         {
             _instruments = await Listings.GetInstrumentsAsync();
@@ -144,20 +193,30 @@
         try
         {
             if (string.IsNullOrWhiteSpace(_userId)) throw new InvalidOperationException("You must be signed in to post a listing.");
-            var id = await Listings.CreateListingAsync(_userId, new NewListingInput(
+            var input = new NewListingInput(
                 _model.Title,
                 _model.Description,
                 _model.Location,
                 _model.ListingType,
                 _model.InstrumentId,
-                _model.GenreId));
+                _model.GenreId);
+
+            var id = Id is int existingId
+                ? await UpdateAsync(existingId, input)
+                : await Listings.CreateListingAsync(_userId, input);
             Navigation.NavigateTo($"/listings/{id}");
         }
-        catch (Exception ex) when (ex is InvalidOperationException or DbUpdateException)
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or DbUpdateException)
         {
             _error = ex.Message;
         }
         finally { _saving = false; }
+    }
+
+    private async Task<int> UpdateAsync(int id, NewListingInput input)
+    {
+        await Listings.UpdateListingAsync(id, _userId!, input);
+        return id;
     }
 
     private sealed class ListingInput
