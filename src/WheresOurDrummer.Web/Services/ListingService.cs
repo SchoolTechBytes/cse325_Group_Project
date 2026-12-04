@@ -30,7 +30,16 @@ public sealed record ListingDetail(
     bool IsOpen,
     DateTime CreatedAt);
 
-/// <summary>Read-only queries for browsing listings. Never exposes owner contact details.</summary>
+/// <summary>What a band fills in to post a new listing.</summary>
+public sealed record NewListingInput(
+    string Title,
+    string? Description,
+    string? Location,
+    ListingType ListingType,
+    int InstrumentId,
+    int GenreId);
+
+/// <summary>Queries for browsing listings and posting new ones. Never exposes owner contact details.</summary>
 public sealed class ListingService(ApplicationDbContext db)
 {
     /// <summary>Open listings, newest first.</summary>
@@ -70,4 +79,57 @@ public sealed class ListingService(ApplicationDbContext db)
                 l.IsOpen,
                 l.CreatedAt))
             .FirstOrDefaultAsync(ct);
+
+    /// <summary>The band profile id owned by this user, or null when they have not created one.</summary>
+    public async Task<int?> GetBandProfileIdAsync(string userId, CancellationToken ct = default) =>
+        await db.BandProfiles
+            .AsNoTracking()
+            .Where(b => b.UserId == userId)
+            .Select(b => (int?)b.Id)
+            .FirstOrDefaultAsync(ct);
+
+    /// <summary>All instruments, alphabetically, for the listing form.</summary>
+    public async Task<List<Instrument>> GetInstrumentsAsync(CancellationToken ct = default) =>
+        await db.Instruments.AsNoTracking().OrderBy(i => i.Name).ToListAsync(ct);
+
+    /// <summary>All genres, alphabetically, for the listing form.</summary>
+    public async Task<List<Genre>> GetGenresAsync(CancellationToken ct = default) =>
+        await db.Genres.AsNoTracking().OrderBy(g => g.Name).ToListAsync(ct);
+
+    /// <summary>
+    /// Creates an open listing for the band owned by <paramref name="userId"/> and returns its id.
+    /// Ownership always comes from the signed-in user, never from form input.
+    /// </summary>
+    public async Task<int> CreateListingAsync(string userId, NewListingInput input, CancellationToken ct = default)
+    {
+        var bandProfileId = await GetBandProfileIdAsync(userId, ct)
+            ?? throw new InvalidOperationException("Create your band profile before posting a listing.");
+
+        if (string.IsNullOrWhiteSpace(input.Title))
+            throw new InvalidOperationException("A listing needs a title.");
+        if (!Enum.IsDefined(input.ListingType))
+            throw new InvalidOperationException("Choose a valid listing type.");
+        if (!await db.Instruments.AnyAsync(i => i.Id == input.InstrumentId, ct))
+            throw new InvalidOperationException("Choose a valid instrument.");
+        if (!await db.Genres.AnyAsync(g => g.Id == input.GenreId, ct))
+            throw new InvalidOperationException("Choose a valid genre.");
+
+        var listing = new Listing
+        {
+            BandProfileId = bandProfileId,
+            Title = input.Title.Trim(),
+            Description = NullIfEmpty(input.Description),
+            Location = NullIfEmpty(input.Location),
+            ListingType = input.ListingType,
+            InstrumentId = input.InstrumentId,
+            GenreId = input.GenreId,
+            IsOpen = true,
+            CreatedAt = DateTime.UtcNow,
+        };
+        db.Listings.Add(listing);
+        await db.SaveChangesAsync(ct);
+        return listing.Id;
+    }
+
+    private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

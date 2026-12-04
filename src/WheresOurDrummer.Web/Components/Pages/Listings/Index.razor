@@ -6,6 +6,9 @@
 
 <h1>Open listings</h1>
 <p>Bands looking for a new or temporary member.</p>
+<AuthorizeView Roles="@AppRoles.Band">
+    <p><a class="button" href="/listings/create">Post a listing</a></p>
+</AuthorizeView>
 
 @if (listings is null)
 {

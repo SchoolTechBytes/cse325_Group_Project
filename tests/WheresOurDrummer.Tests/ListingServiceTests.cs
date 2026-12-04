@@ -25,7 +25,9 @@ public class ListingServiceTests : IAsyncLifetime
 
     public async Task DisposeAsync() => await _connection.DisposeAsync();
 
-    private async Task<int> SeedBandAsync(params Listing[] listings)
+    private async Task<int> SeedBandAsync(params Listing[] listings) => (await SeedBandWithUserAsync(listings)).BandId;
+
+    private async Task<(int BandId, string UserId)> SeedBandWithUserAsync(params Listing[] listings)
     {
         await using var db = new ApplicationDbContext(_options);
         var email = $"{Guid.NewGuid():N}@example.test";
@@ -34,8 +36,21 @@ public class ListingServiceTests : IAsyncLifetime
         band.Listings.AddRange(listings);
         db.BandProfiles.Add(band);
         await db.SaveChangesAsync();
-        return band.Id;
+        return (band.Id, user.Id);
     }
+
+    private async Task<string> SeedUserWithoutBandAsync()
+    {
+        await using var db = new ApplicationDbContext(_options);
+        var email = $"{Guid.NewGuid():N}@example.test";
+        var user = new ApplicationUser { UserName = email, Email = email };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        return user.Id;
+    }
+
+    private static NewListingInput ValidInput(string title = "Drummer wanted") => new(
+        title, "  Weekly rehearsals.  ", "  ", ListingType.Temporary, Drums.Id, FirstGenre.Id);
 
     private static Listing NewListing(string title, bool isOpen = true, DateTime? createdAt = null) => new()
     {
@@ -94,5 +109,64 @@ public class ListingServiceTests : IAsyncLifetime
     {
         await using var db = new ApplicationDbContext(_options);
         Assert.Null(await new ListingService(db).GetListingAsync(9999));
+    }
+
+    [Fact]
+    public async Task CreateListing_SavesOpenListing_ForUsersBand()
+    {
+        var (bandId, userId) = await SeedBandWithUserAsync();
+
+        int id;
+        await using (var db = new ApplicationDbContext(_options))
+        {
+            id = await new ListingService(db).CreateListingAsync(userId, ValidInput("  Drummer wanted  "));
+        }
+
+        await using var verify = new ApplicationDbContext(_options);
+        var saved = await verify.Listings.SingleAsync(l => l.Id == id);
+        Assert.Equal(bandId, saved.BandProfileId);
+        Assert.Equal("Drummer wanted", saved.Title);
+        Assert.Equal("Weekly rehearsals.", saved.Description);
+        Assert.Null(saved.Location);
+        Assert.Equal(ListingType.Temporary, saved.ListingType);
+        Assert.True(saved.IsOpen);
+
+        var open = await new ListingService(verify).GetOpenListingsAsync();
+        var summary = Assert.Single(open);
+        Assert.Equal("Midnight Echo", summary.BandName);
+    }
+
+    [Fact]
+    public async Task CreateListing_Throws_WhenUserHasNoBandProfile()
+    {
+        var userId = await SeedUserWithoutBandAsync();
+
+        await using var db = new ApplicationDbContext(_options);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new ListingService(db).CreateListingAsync(userId, ValidInput()));
+        Assert.Empty(db.Listings);
+    }
+
+    [Fact]
+    public async Task CreateListing_Throws_WhenInstrumentOrGenreInvalid()
+    {
+        var (_, userId) = await SeedBandWithUserAsync();
+
+        await using var db = new ApplicationDbContext(_options);
+        var service = new ListingService(db);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.CreateListingAsync(userId, ValidInput() with { InstrumentId = 9999 }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.CreateListingAsync(userId, ValidInput() with { GenreId = 9999 }));
+        Assert.Empty(db.Listings);
+    }
+
+    [Fact]
+    public async Task GetBandProfileId_ReturnsNull_ForUserWithoutBand()
+    {
+        var userId = await SeedUserWithoutBandAsync();
+
+        await using var db = new ApplicationDbContext(_options);
+        Assert.Null(await new ListingService(db).GetBandProfileIdAsync(userId));
     }
 }
