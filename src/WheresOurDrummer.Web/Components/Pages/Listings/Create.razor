@@ -1,0 +1,231 @@
+@page "/listings/create"
+@page "/listings/{Id:int}/edit"
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@using WheresOurDrummer.Web.Services
+@attribute [Authorize(Roles = AppRoles.Band)]
+@inject ListingService Listings
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Navigation
+
+<PageTitle>@(IsEdit ? "Edit listing" : "Post a listing") | @AppInfo.Name</PageTitle>
+
+<section class="form-page">
+    <a class="back-link" href="@CancelHref">@(IsEdit ? "← Back to listing" : "← Back to listings")</a>
+    <p class="eyebrow">@(IsEdit ? "EDIT LISTING" : "NEW LISTING")</p>
+    <h1>@(IsEdit ? "Edit your listing." : "Find your next band member.")</h1>
+    <p class="page-lead">Tell musicians who you're looking for and what kind of commitment it is.</p>
+
+    @if (_loading)
+    {
+        <p class="muted-copy" role="status">Loading…</p>
+    }
+    else if (IsEdit && _notFound)
+    {
+        <div class="empty-state">
+            <h2>Listing not found</h2>
+            <p>This listing doesn't exist, or it belongs to another band.</p>
+            <a class="button" href="/listings/mine">Go to your listings</a>
+        </div>
+    }
+    else if (_bandProfileId is null)
+    {
+        <div class="empty-state">
+            <h2>Create your band profile first</h2>
+            <p>Listings are posted under your band's name, so you'll need a band profile before you can post one.</p>
+            <a class="button" href="/@ProfileRoutes.CreateBand">Create a band profile</a>
+        </div>
+    }
+    else
+    {
+        <EditForm Model="_model" OnValidSubmit="SaveAsync" FormName="new-listing">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="validation-summary" />
+            <div class="form-panel">
+                <div class="form-section">
+                    <h2>The role</h2>
+                    <div class="form-field">
+                        <label for="listing-title">Title *</label>
+                        <InputText id="listing-title" class="form-control" @bind-Value="_model.Title" maxlength="150" placeholder="e.g. Drummer wanted for weekend gigs" />
+                        <ValidationMessage For="() => _model.Title" />
+                    </div>
+                    <div class="form-field">
+                        <label for="listing-instrument">Instrument *</label>
+                        <InputSelect id="listing-instrument" class="form-control" @bind-Value="_model.InstrumentId">
+                            <option value="0">Choose an instrument…</option>
+                            @foreach (var instrument in _instruments)
+                            {
+                                <option value="@instrument.Id" @key="instrument.Id">@instrument.Name</option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="() => _model.InstrumentId" />
+                    </div>
+                    <div class="form-field">
+                        <label for="listing-genre">Genre *</label>
+                        <InputSelect id="listing-genre" class="form-control" @bind-Value="_model.GenreId">
+                            <option value="0">Choose a genre…</option>
+                            @foreach (var genre in _genres)
+                            {
+                                <option value="@genre.Id" @key="genre.Id">@genre.Name</option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="() => _model.GenreId" />
+                    </div>
+                    <fieldset class="form-field">
+                        <legend>Listing type *</legend>
+                        <InputRadioGroup @bind-Value="_model.ListingType">
+                            <label class="choice-item">
+                                <InputRadio Value="ListingType.Permanent" />
+                                <span>Permanent member</span>
+                            </label>
+                            <label class="choice-item">
+                                <InputRadio Value="ListingType.Temporary" />
+                                <span>Temporary / fill-in</span>
+                            </label>
+                        </InputRadioGroup>
+                    </fieldset>
+                </div>
+
+                <div class="form-section">
+                    <h2>Details</h2>
+                    <div class="form-field">
+                        <label for="listing-location">Location</label>
+                        <InputText id="listing-location" class="form-control" @bind-Value="_model.Location" maxlength="200" placeholder="City, region" />
+                        <ValidationMessage For="() => _model.Location" />
+                    </div>
+                    <div class="form-field">
+                        <label for="listing-description">Description</label>
+                        <InputTextArea id="listing-description" class="form-control" @bind-Value="_model.Description" maxlength="4000" rows="6" placeholder="Rehearsal schedule, experience level, gigs coming up..." />
+                        <small>@(_model.Description?.Length ?? 0)/4000 characters</small>
+                        <ValidationMessage For="() => _model.Description" />
+                    </div>
+                </div>
+
+                <div class="form-actions">
+                    <button class="button" type="submit" disabled="@_saving">@SubmitLabel</button>
+                    <a class="button button--secondary" href="@CancelHref">Cancel</a>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(_error))
+                {
+                    <p class="form-error" role="alert">@_error</p>
+                }
+            </div>
+        </EditForm>
+    }
+</section>
+
+@code {
+    /// <summary>Set on /listings/{Id}/edit; null on /listings/create.</summary>
+    [Parameter] public int? Id { get; set; }
+
+    private ListingInput _model = new();
+    private List<Instrument> _instruments = [];
+    private List<Genre> _genres = [];
+    private string? _userId;
+    private int? _bandProfileId;
+    private bool _notFound;
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+
+    private bool IsEdit => Id is not null;
+    private string CancelHref => IsEdit ? $"/listings/{Id}" : "/listings";
+    private string SubmitLabel => (IsEdit, _saving) switch
+    {
+        (true, true) => "Saving…",
+        (true, false) => "Save changes",
+        (false, true) => "Posting…",
+        (false, false) => "Post listing",
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _notFound = false;
+        _error = null;
+        _model = new();
+
+        var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+        _userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(_userId))
+        {
+            _error = "Your account could not be identified. Please sign in again.";
+            _loading = false;
+            return;
+        }
+
+        _bandProfileId = await Listings.GetBandProfileIdAsync(_userId);
+
+        if (Id is int id)
+        {
+            var existing = await Listings.GetListingForEditAsync(id, _userId);
+            if (existing is null)
+            {
+                _notFound = true;
+                _loading = false;
+                return;
+            }
+            _model = new ListingInput
+            {
+                Title = existing.Title,
+                Description = existing.Description,
+                Location = existing.Location,
+                ListingType = existing.ListingType,
+                InstrumentId = existing.InstrumentId,
+                GenreId = existing.GenreId,
+            };
+        }
+
+        if (_bandProfileId is not null)
+        {
+            _instruments = await Listings.GetInstrumentsAsync();
+            _genres = await Listings.GetGenresAsync();
+        }
+        _loading = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _error = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_userId)) throw new InvalidOperationException("You must be signed in to post a listing.");
+            var input = new NewListingInput(
+                _model.Title,
+                _model.Description,
+                _model.Location,
+                _model.ListingType,
+                _model.InstrumentId,
+                _model.GenreId);
+
+            var id = Id is int existingId
+                ? await UpdateAsync(existingId, input)
+                : await Listings.CreateListingAsync(_userId, input);
+            Navigation.NavigateTo($"/listings/{id}");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or DbUpdateException)
+        {
+            _error = ex.Message;
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task<int> UpdateAsync(int id, NewListingInput input)
+    {
+        await Listings.UpdateListingAsync(id, _userId!, input);
+        return id;
+    }
+
+    private sealed class ListingInput
+    {
+        [Required, StringLength(150, MinimumLength = 3)] public string Title { get; set; } = string.Empty;
+        [Range(1, int.MaxValue, ErrorMessage = "Choose an instrument.")] public int InstrumentId { get; set; }
+        [Range(1, int.MaxValue, ErrorMessage = "Choose a genre.")] public int GenreId { get; set; }
+        public ListingType ListingType { get; set; } = ListingType.Permanent;
+        [StringLength(200)] public string? Location { get; set; }
+        [StringLength(4000)] public string? Description { get; set; }
+    }
+}

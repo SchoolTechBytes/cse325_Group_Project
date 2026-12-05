@@ -1,0 +1,49 @@
+@using WheresOurDrummer.Web.Services
+
+@* One listing card. Render inside a <ul class="card-grid">. *@
+<li class="card">
+    @* Whole card is clickable via the stretched link; only the title is announced. *@
+    @if (HeadingLevel == 3)
+    {
+        <h3 class="card__title"><a class="card__link" href="listings/@Listing.Id">@Listing.Title</a></h3>
+    }
+    else
+    {
+        <h2 class="card__title"><a class="card__link" href="listings/@Listing.Id">@Listing.Title</a></h2>
+    }
+    <p class="card__meta">@Listing.BandName</p>
+    <ul class="badge-list" aria-label="Details">
+        @if (ShowStatus)
+        {
+            <li class="badge @(Listing.IsOpen ? "" : "badge--outline")">@(Listing.IsOpen ? "Open" : "Closed")</li>
+        }
+        <li class="badge">@Listing.Instrument</li>
+        <li class="badge">@Listing.Genre</li>
+        <li class="badge badge--outline">@Listing.ListingType</li>
+    </ul>
+    @if (!string.IsNullOrWhiteSpace(Listing.Description))
+    {
+        <p class="card__body">@Truncate(Listing.Description, 160)</p>
+    }
+    <p class="card__footer">
+        @if (!string.IsNullOrWhiteSpace(Listing.Location))
+        {
+            <span>@Listing.Location</span>
+            <span aria-hidden="true"> · </span>
+        }
+        <span>Posted <time datetime="@Listing.CreatedAt.ToString("yyyy-MM-dd")">@Listing.CreatedAt.ToString("MMM d, yyyy")</time></span>
+    </p>
+</li>
+
+@code {
+    [Parameter, EditorRequired] public ListingSummary Listing { get; set; } = default!;
+
+    /// <summary>Show an Open/Closed badge (used on the owner's own listings).</summary>
+    [Parameter] public bool ShowStatus { get; set; }
+
+    /// <summary>2 or 3, so the card fits the page's heading outline.</summary>
+    [Parameter] public int HeadingLevel { get; set; } = 2;
+
+    private static string Truncate(string text, int max) =>
+        text.Length <= max ? text : text[..max].TrimEnd() + "…";
+}
