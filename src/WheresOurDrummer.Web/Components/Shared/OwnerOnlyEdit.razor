@@ -1,0 +1,25 @@
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+@if (_isOwner)
+{
+    @ChildContent
+}
+
+@code {
+    /// <summary>The Identity user id that owns the resource being displayed.</summary>
+    [Parameter, EditorRequired] public string? OwnerId { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private bool _isOwner;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var currentUserId = state.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        _isOwner = !string.IsNullOrWhiteSpace(currentUserId)
+            && !string.IsNullOrWhiteSpace(OwnerId)
+            && string.Equals(currentUserId, OwnerId, StringComparison.Ordinal);
+    }
+}

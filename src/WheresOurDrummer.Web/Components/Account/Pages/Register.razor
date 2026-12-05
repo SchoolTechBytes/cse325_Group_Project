@@ -6,8 +6,10 @@
 @using Microsoft.AspNetCore.Identity
 @using Microsoft.AspNetCore.WebUtilities
 @using WheresOurDrummer.Web.Data
+@using WheresOurDrummer.Web.Services
 
 @inject UserManager<ApplicationUser> UserManager
+@inject AccountRegistrationService Registration
 @inject IUserStore<ApplicationUser> UserStore
 @inject SignInManager<ApplicationUser> SignInManager
 @inject IEmailSender<ApplicationUser> EmailSender
@@ -47,19 +49,30 @@
                 <ValidationMessage For="() => Input.DisplayName" class="text-danger" />
             </div>
             <div class="form-floating mb-3">
-                <InputText @bind-Value="Input.Email" id="Input.Email" class="form-control" autocomplete="username" aria-required="true" placeholder="name@example.com" />
+                <InputText @bind-Value="Input.Email" id="Input.Email" class="form-control" autocomplete="username" aria-required="true" aria-describedby="Input.Email-error" placeholder="name@example.com" />
                 <label for="Input.Email">Email</label>
-                <ValidationMessage For="() => Input.Email" class="text-danger" />
+                <div id="Input.Email-error">
+                    <ValidationMessage For="() => Input.Email" class="text-danger" />
+                </div>
             </div>
             <div class="form-floating mb-3">
-                <InputText type="password" @bind-Value="Input.Password" id="Input.Password" class="form-control" autocomplete="new-password" aria-required="true" placeholder="password" />
+                <InputText type="@PasswordInputType" @bind-Value="Input.Password" @oninput="OnPasswordInput" id="Input.Password" class="form-control" autocomplete="new-password" aria-required="true" aria-describedby="Input.Password-error" placeholder="password" />
                 <label for="Input.Password">Password</label>
-                <ValidationMessage For="() => Input.Password" class="text-danger" />
+                <div id="Input.Password-error">
+                    <ValidationMessage For="() => Input.Password" class="text-danger" />
+                </div>
             </div>
             <div class="form-floating mb-3">
-                <InputText type="password" @bind-Value="Input.ConfirmPassword" id="Input.ConfirmPassword" class="form-control" autocomplete="new-password" aria-required="true" placeholder="password" />
+                <InputText type="@PasswordInputType" @bind-Value="Input.ConfirmPassword" @oninput="OnConfirmPasswordInput" id="Input.ConfirmPassword" class="form-control" autocomplete="new-password" aria-required="true" aria-describedby="Input.ConfirmPassword-error Input.ConfirmPassword-match" placeholder="password" />
                 <label for="Input.ConfirmPassword">Confirm Password</label>
-                <ValidationMessage For="() => Input.ConfirmPassword" class="text-danger" />
+                <div id="Input.ConfirmPassword-error">
+                    <ValidationMessage For="() => Input.ConfirmPassword" class="text-danger" />
+                </div>
+            </div>
+            <div id="Input.ConfirmPassword-match" class="form-text mb-3 @(PasswordMismatch ? "text-danger" : PasswordsMatch ? "text-success" : null)" aria-live="polite">@PasswordMatchMessage</div>
+            <div class="form-check mb-3">
+                <input id="show-passwords" class="form-check-input" type="checkbox" @bind="ShowPasswords" />
+                <label class="form-check-label" for="show-passwords">Show passwords</label>
             </div>
             <button type="submit" class="w-100 btn btn-lg btn-primary">Register</button>
         </EditForm>
@@ -75,6 +88,17 @@
 
 @code {
     private IEnumerable<IdentityError>? identityErrors;
+    private string passwordInput = string.Empty;
+    private string confirmPasswordInput = string.Empty;
+    private bool ShowPasswords { get; set; }
+
+    private string PasswordInputType => ShowPasswords ? "text" : "password";
+    private bool HasConfirmation => confirmPasswordInput.Length > 0;
+    private bool PasswordsMatch => HasConfirmation && passwordInput == confirmPasswordInput;
+    private bool PasswordMismatch => HasConfirmation && !PasswordsMatch;
+    private string? PasswordMatchMessage => !HasConfirmation
+        ? null
+        : PasswordsMatch ? "Passwords match." : "Passwords do not match.";
 
     [SupplyParameterFromForm]
     private InputModel Input { get; set; } = default!;
@@ -87,6 +111,20 @@
     protected override void OnInitialized()
     {
         Input ??= new();
+        passwordInput = Input.Password;
+        confirmPasswordInput = Input.ConfirmPassword;
+    }
+
+    private void OnPasswordInput(ChangeEventArgs args)
+    {
+        passwordInput = args.Value?.ToString() ?? string.Empty;
+        Input.Password = passwordInput;
+    }
+
+    private void OnConfirmPasswordInput(ChangeEventArgs args)
+    {
+        confirmPasswordInput = args.Value?.ToString() ?? string.Empty;
+        Input.ConfirmPassword = confirmPasswordInput;
     }
 
     public async Task RegisterUser(EditContext editContext)
@@ -104,7 +142,7 @@
         await UserStore.SetUserNameAsync(user, Input.Email, CancellationToken.None);
         var emailStore = GetEmailStore();
         await emailStore.SetEmailAsync(user, Input.Email, CancellationToken.None);
-        var result = await UserManager.CreateAsync(user, Input.Password);
+        var result = await Registration.CreateWithRoleAsync(user, Input.Password, Input.Role);
 
         if (!result.Succeeded)
         {
@@ -112,16 +150,7 @@
             return;
         }
 
-        var roleResult = await UserManager.AddToRoleAsync(user, Input.Role);
-        if (!roleResult.Succeeded)
-        {
-            // Do not leave behind an account with no role; it could never reach profile setup.
-            await UserManager.DeleteAsync(user);
-            identityErrors = roleResult.Errors;
-            return;
-        }
-
-        Logger.LogInformation("User created a new {Role} account with password.", Input.Role);
+        Logger.LogInformation("User created a new account with password and role {Role}.", Input.Role);
 
         var userId = await UserManager.GetUserIdAsync(user);
         var code = await UserManager.GenerateEmailConfirmationTokenAsync(user);

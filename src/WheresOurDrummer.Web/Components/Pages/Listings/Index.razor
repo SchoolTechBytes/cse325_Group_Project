@@ -1,6 +1,66 @@
 @page "/listings"
+@using System.Security.Claims
+@using WheresOurDrummer.Web.Services
+@inject ListingService Listings
+@inject AuthenticationStateProvider AuthenticationStateProvider
 
 <PageTitle>Listings | @AppInfo.Name</PageTitle>
 
-<h1>Listings</h1>
-<p>Coming soon: owned by Slice C.</p>
+<h1>Open listings</h1>
+<p>Bands looking for a new or temporary member.</p>
+<AuthorizeView Roles="@AppRoles.Band">
+    <p>
+        <a class="button" href="/listings/create">Post a listing</a>
+        <a class="button button--secondary" href="/listings/mine">My listings</a>
+    </p>
+</AuthorizeView>
+
+@if (myListings is { Count: > 0 })
+{
+    <section aria-labelledby="your-listings-heading">
+        <h2 id="your-listings-heading">Your listings</h2>
+        <ul class="card-grid" aria-label="Your listings">
+            @foreach (var listing in myListings)
+            {
+                <ListingCard Listing="listing" ShowStatus="true" HeadingLevel="3" @key="listing.Id" />
+            }
+        </ul>
+    </section>
+    <h2>All open listings</h2>
+}
+
+@if (listings is null)
+{
+    <p role="status">Loading listings…</p>
+}
+else if (listings.Count == 0)
+{
+    <p role="status">There are no open listings right now. Check back soon.</p>
+}
+else
+{
+    <p role="status" class="visually-hidden">@listings.Count open @(listings.Count == 1 ? "listing" : "listings")</p>
+    <ul class="card-grid" aria-label="Open listings">
+        @foreach (var listing in listings)
+        {
+            <ListingCard Listing="listing" HeadingLevel="@(myListings is { Count: > 0 } ? 3 : 2)" @key="listing.Id" />
+        }
+    </ul>
+}
+
+@code {
+    private List<ListingSummary>? listings;
+    private List<ListingSummary>? myListings;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (user.IsInRole(AppRoles.Band) && !string.IsNullOrWhiteSpace(userId))
+        {
+            myListings = await Listings.GetListingsForOwnerAsync(userId);
+        }
+
+        listings = await Listings.GetOpenListingsAsync();
+    }
+}

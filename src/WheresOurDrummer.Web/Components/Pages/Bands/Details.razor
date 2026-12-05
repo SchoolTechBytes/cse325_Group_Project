@@ -1,0 +1,68 @@
+@page "/bands/{Id:int}"
+@using Microsoft.EntityFrameworkCore
+@using WheresOurDrummer.Web.Data
+@inject ApplicationDbContext Db
+
+<PageTitle>@(_profile?.Name ?? "Band") | @AppInfo.Name</PageTitle>
+
+@if (_loading)
+{
+    <p class="muted-copy">Loading band profile…</p>
+}
+else if (_profile is null)
+{
+    <div class="empty-state"><h1>Band not found</h1><p>This profile may have been removed or the link may be incorrect.</p><a class="button" href="/bands">Browse bands</a></div>
+}
+else
+{
+    <section class="profile-detail">
+        <a class="back-link" href="/bands">← All bands</a>
+        <div class="detail-hero">
+            <div class="avatar avatar--large avatar--band">♫</div>
+            <div class="detail-hero__content">
+                <p class="eyebrow">BAND PROFILE</p>
+                <h1>@_profile.Name</h1>
+                <p class="detail-location">⌖ @(string.IsNullOrWhiteSpace(_profile.Location) ? "Location not specified" : _profile.Location)</p>
+            </div>
+            <OwnerOnlyEdit OwnerId="@_profile.UserId"><a class="button" href="/bands/create">Edit band profile</a></OwnerOnlyEdit>
+        </div>
+
+        <div class="detail-columns">
+            <div class="detail-main">
+                <section class="detail-section"><h2>About the band</h2><p class="preserve-lines">@(string.IsNullOrWhiteSpace(_profile.Bio) ? "This band hasn't added a description yet." : _profile.Bio)</p></section>
+                <section class="detail-section"><h2>Open listings</h2>
+                    @if (_profile.Listings.Count == 0) { <p class="muted-copy">This band has no open listings right now.</p> }
+                    else
+                    {
+                        <div class="listing-stack">
+                            @foreach (var listing in _profile.Listings.OrderByDescending(x => x.CreatedAt))
+                            {
+                                <article class="listing-mini"><h3>@listing.Title</h3><p>@(listing.Description ?? "No additional details provided.")</p><p class="card-meta">@(listing.Instrument?.Name ?? "Instrument not specified") · @(listing.Location ?? _profile.Location ?? "Location not specified")</p><a class="text-link" href="/listings">Browse listing board →</a></article>
+                            }
+                        </div>
+                    }
+                </section>
+            </div>
+            <aside class="detail-sidebar"><section class="detail-section"><h2>Genres</h2>
+                @if (_profile.Genres.Count == 0) { <p class="muted-copy">Not specified</p> }
+                else { <div class="tag-list">@foreach (var item in _profile.Genres) { <span class="tag">@item.Name</span> }</div> }
+            </section></aside>
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private BandProfile? _profile;
+    private bool _loading = true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _profile = await Db.BandProfiles.AsNoTracking()
+            .Include(x => x.Genres)
+            .Include(x => x.Listings.Where(l => l.IsOpen)).ThenInclude(x => x.Instrument)
+            .SingleOrDefaultAsync(x => x.Id == Id);
+        _loading = false;
+    }
+}

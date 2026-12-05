@@ -1,5 +1,5 @@
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +11,15 @@ using WheresOurDrummer.Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+Console.WriteLine("========== CONFIGURATION DEBUG ==========");
+Console.WriteLine($"Environment: {builder.Environment.EnvironmentName}");
+Console.WriteLine($"ContentRoot: {builder.Environment.ContentRootPath}");
+Console.WriteLine(
+    $"MusicianPassword exists: {!string.IsNullOrEmpty(builder.Configuration["DemoAccounts:MusicianPassword"])}"
+);
+Console.WriteLine($"UserSecretsId: {builder.Configuration["UserSecretsId"] ?? "Not exposed"}");
+Console.WriteLine("==========================================");
+
 // Hosting platforms (Render) tell us the port via PORT. Otherwise keep any URLs already
 // configured (launchSettings, ASPNETCORE_URLS, HTTP_PORTS) and fall back to 8080.
 var port = Environment.GetEnvironmentVariable("PORT");
@@ -18,9 +27,11 @@ if (!string.IsNullOrWhiteSpace(port))
 {
     builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 }
-else if (string.IsNullOrEmpty(builder.Configuration["urls"])
+else if (
+    string.IsNullOrEmpty(builder.Configuration["urls"])
     && string.IsNullOrEmpty(builder.Configuration["HTTP_PORTS"])
-    && string.IsNullOrEmpty(builder.Configuration["HTTPS_PORTS"]))
+    && string.IsNullOrEmpty(builder.Configuration["HTTPS_PORTS"])
+)
 {
     builder.WebHost.UseUrls("http://0.0.0.0:8080");
 }
@@ -37,14 +48,17 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 builder.Services.AddHealthChecks();
 
 // Add services to the container.
-builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<IdentityRedirectManager>();
-builder.Services.AddScoped<AuthenticationStateProvider, IdentityRevalidatingAuthenticationStateProvider>();
+builder.Services.AddScoped<
+    AuthenticationStateProvider,
+    IdentityRevalidatingAuthenticationStateProvider
+>();
 
-builder.Services.AddAuthentication(options =>
+builder
+    .Services.AddAuthentication(options =>
     {
         options.DefaultScheme = IdentityConstants.ApplicationScheme;
         options.DefaultSignInScheme = IdentityConstants.ExternalScheme;
@@ -56,14 +70,14 @@ builder.Services.AddAuthentication(options =>
 // set (Render), otherwise ConnectionStrings:DefaultConnection (appsettings.Development.json
 // or user-secrets); never commit real credentials.
 var connectionString = ConnectionStringResolver.Resolve(builder.Configuration);
-builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseNpgsql(connectionString));
+builder.Services.AddDbContext<ApplicationDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
 // Persist data protection keys so restarts/redeploys don't invalidate login cookies.
 builder.Services.AddDataProtection().PersistKeysToDbContext<ApplicationDbContext>();
 
-builder.Services.AddIdentityCore<ApplicationUser>(options =>
+builder
+    .Services.AddIdentityCore<ApplicationUser>(options =>
     {
         options.SignIn.RequireConfirmedAccount = true;
         options.Stores.SchemaVersion = IdentitySchemaVersions.Version3;
@@ -74,7 +88,9 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     .AddDefaultTokenProviders();
 
 builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>();
+builder.Services.AddScoped<AccountRegistrationService>();
 builder.Services.AddScoped<ProfileOnboardingService>();
+builder.Services.AddScoped<ListingService>();
 
 var app = builder.Build();
 
@@ -83,11 +99,10 @@ var app = builder.Build();
 var runMigrations = string.Equals(
     Environment.GetEnvironmentVariable("RUN_MIGRATIONS"),
     "true",
-    StringComparison.OrdinalIgnoreCase);
+    StringComparison.OrdinalIgnoreCase
+);
 
-var seedDemoAccounts =
-    app.Environment.IsDevelopment() ||
-    app.Environment.IsEnvironment("Demo");
+var seedDemoAccounts = app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Demo");
 
 if (runMigrations)
 {
@@ -97,23 +112,20 @@ if (runMigrations)
 }
 else
 {
-    app.Logger.LogInformation(
-        "RUN_MIGRATIONS is not 'true': skipping migrations.");
+    app.Logger.LogInformation("RUN_MIGRATIONS is not 'true': skipping migrations.");
 }
 
 if (seedDemoAccounts || runMigrations)
 {
     using var scope = app.Services.CreateScope();
 
-    var roleManager = scope.ServiceProvider
-        .GetRequiredService<RoleManager<IdentityRole>>();
+    var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
 
     await RoleSeeder.SeedAsync(roleManager);
 
     if (seedDemoAccounts)
     {
-        var userManager = scope.ServiceProvider
-            .GetRequiredService<UserManager<ApplicationUser>>();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
 
         await DemoAccountSeeder.SeedAsync(userManager, app.Configuration);
     }
@@ -134,6 +146,7 @@ else
     app.UseHsts();
 }
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+
 // Redirect only in Development. In production Render already forces HTTPS at its edge, and the
 // container only listens on plain HTTP, so redirecting here would loop or have no HTTPS port.
 if (app.Environment.IsDevelopment())
@@ -146,8 +159,7 @@ app.UseAntiforgery();
 app.MapHealthChecks("/healthz");
 
 app.MapStaticAssets();
-app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
 // Add additional endpoints required by the Identity /Account Razor components.
 app.MapAdditionalIdentityEndpoints();

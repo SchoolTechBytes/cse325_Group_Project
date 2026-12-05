@@ -1,0 +1,151 @@
+@page "/listings/{Id:int}"
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@using WheresOurDrummer.Web.Services
+@inject ListingService Listings
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Navigation
+
+@if (loaded && listing is null)
+{
+    <PageTitle>Listing not found | @AppInfo.Name</PageTitle>
+
+    <h1>Listing not found</h1>
+    <p>This listing does not exist or has been removed.</p>
+    <p><a href="listings">Back to all listings</a></p>
+}
+else if (listing is null)
+{
+    <PageTitle>Listing | @AppInfo.Name</PageTitle>
+    <p role="status">Loading listing…</p>
+}
+else
+{
+    <PageTitle>@listing.Title | @AppInfo.Name</PageTitle>
+
+    <p><a href="listings">&larr; Back to all listings</a></p>
+
+    <article class="listing-detail">
+        <h1>@listing.Title</h1>
+        <p class="card__meta">Posted by @listing.BandName</p>
+
+        <OwnerOnlyEdit OwnerId="@listing.OwnerUserId">
+            <div class="form-actions" role="group" aria-label="Manage this listing">
+                @if (confirmingDelete)
+                {
+                    <p><strong>Delete this listing permanently?</strong> This can't be undone.</p>
+                    <button class="button" type="button" @onclick="DeleteAsync" disabled="@busy">@(busy ? "Deleting…" : "Yes, delete")</button>
+                    <button class="button button--secondary" type="button" @onclick="() => confirmingDelete = false" disabled="@busy">Cancel</button>
+                }
+                else
+                {
+                    <a class="button" href="listings/@listing.Id/edit">Edit</a>
+                    <button class="button button--secondary" type="button" @onclick="ToggleOpenAsync" disabled="@busy">
+                        @(listing.IsOpen ? "Close listing" : "Reopen listing")
+                    </button>
+                    <button class="button button--secondary" type="button" @onclick="() => confirmingDelete = true" disabled="@busy">Delete</button>
+                }
+            </div>
+            @if (!string.IsNullOrWhiteSpace(statusMessage))
+            {
+                <p role="status">@statusMessage</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(error))
+            {
+                <p class="form-error" role="alert">@error</p>
+            }
+        </OwnerOnlyEdit>
+
+        @if (!listing.IsOpen)
+        {
+            <p class="notice" role="status">This listing is closed and no longer accepting inquiries.</p>
+        }
+
+        <dl class="detail-list">
+            <dt>Instrument</dt>
+            <dd>@listing.Instrument</dd>
+            <dt>Genre</dt>
+            <dd>@listing.Genre</dd>
+            <dt>Type</dt>
+            <dd>@listing.ListingType</dd>
+            <dt>Location</dt>
+            <dd>@(listing.Location ?? listing.BandLocation ?? "Not specified")</dd>
+            <dt>Posted</dt>
+            <dd><time datetime="@listing.CreatedAt.ToString("yyyy-MM-dd")">@listing.CreatedAt.ToString("MMMM d, yyyy")</time></dd>
+        </dl>
+
+        <h2>About this opening</h2>
+        @if (string.IsNullOrWhiteSpace(listing.Description))
+        {
+            <p>No description provided.</p>
+        }
+        else
+        {
+            <p class="listing-detail__description">@listing.Description</p>
+        }
+    </article>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private ListingDetail? listing;
+    private bool loaded;
+    private bool busy;
+    private bool confirmingDelete;
+    private string? statusMessage;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loaded = false;
+        confirmingDelete = false;
+        statusMessage = null;
+        error = null;
+        listing = await Listings.GetListingAsync(Id);
+        loaded = true;
+    }
+
+    private async Task ToggleOpenAsync()
+    {
+        if (listing is null) return;
+        await RunOwnerActionAsync(async userId =>
+        {
+            var reopen = !listing.IsOpen;
+            await Listings.SetListingOpenAsync(listing.Id, userId, reopen);
+            listing = await Listings.GetListingAsync(Id);
+            statusMessage = reopen ? "Listing reopened. It's back on the listings board." : "Listing closed. It no longer appears on the listings board.";
+        });
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (listing is null) return;
+        await RunOwnerActionAsync(async userId =>
+        {
+            await Listings.DeleteListingAsync(listing.Id, userId);
+            Navigation.NavigateTo("/listings/mine");
+        });
+    }
+
+    /// <summary>Runs an owner-only change. The service re-checks ownership, so this is safe even if the UI is bypassed.</summary>
+    private async Task RunOwnerActionAsync(Func<string, Task> action)
+    {
+        busy = true;
+        statusMessage = null;
+        error = null;
+        try
+        {
+            var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+            var userId = user.FindFirstValue(ClaimTypes.NameIdentifier)
+                ?? throw new UnauthorizedAccessException("Please sign in again.");
+            await action(userId);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or DbUpdateException)
+        {
+            error = ex.Message;
+            confirmingDelete = false;
+        }
+        finally { busy = false; }
+    }
+}
