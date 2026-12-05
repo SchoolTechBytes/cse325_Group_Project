@@ -1,0 +1,27 @@
+@typeparam TValue
+
+<div class="form-field @Class">
+    <label for="@Id">
+        @Label
+        @if (Required)
+        {
+            <span aria-hidden="true"> *</span>
+        }
+    </label>
+    @ChildContent
+    @if (!string.IsNullOrWhiteSpace(HelpText))
+    {
+        <small>@HelpText</small>
+    }
+    <ValidationMessage For="@For" />
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public System.Linq.Expressions.Expression<Func<TValue>> For { get; set; } = default!;
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+    [Parameter] public string? HelpText { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public bool Required { get; set; }
+}

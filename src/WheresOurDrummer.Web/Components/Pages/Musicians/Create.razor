@@ -26,31 +26,25 @@
     {
         <EditForm Model="_model" OnValidSubmit="SaveAsync" FormName="musician-profile">
             <DataAnnotationsValidator />
-            <ValidationSummary class="validation-summary" />
+            <FormErrorSummary />
             <div class="form-panel">
                 <div class="form-section">
                     <h2>About you</h2>
-                    <div class="form-field">
-                        <label for="display-name">Display name *</label>
+                    <FormField TValue="string" Id="display-name" Label="Display name" For="() => _model.DisplayName" Required="true">
                         <InputText id="display-name" class="form-control" @bind-Value="_model.DisplayName" maxlength="100" />
-                        <ValidationMessage For="() => _model.DisplayName" />
-                    </div>
-                    <div class="form-field">
-                        <label for="location">Location</label>
+                    </FormField>
+                    <FormField TValue="string" Id="location" Label="Location" For="() => _model.Location">
                         <InputText id="location" class="form-control" @bind-Value="_model.Location" maxlength="200" placeholder="City, region" />
-                    </div>
-                    <div class="form-field">
-                        <label for="experience">Experience level</label>
+                    </FormField>
+                    <FormField TValue="string" Id="experience" Label="Experience level" For="() => _model.ExperienceLevel">
                         <InputSelect id="experience" class="form-select" @bind-Value="_model.ExperienceLevel">
                             <option value="">Select your experience</option>
                             <option>Beginner</option><option>Intermediate</option><option>Advanced</option><option>Professional</option>
                         </InputSelect>
-                    </div>
-                    <div class="form-field">
-                        <label for="bio">Bio</label>
+                    </FormField>
+                    <FormField TValue="string" Id="bio" Label="Bio" For="() => _model.Bio" HelpText="@($"{_model.Bio?.Length ?? 0}/2000 characters")">
                         <InputTextArea id="bio" class="form-control" @bind-Value="_model.Bio" maxlength="2000" rows="5" placeholder="Tell bands about your musical background, influences, and what you're looking for..." />
-                        <small>@(_model.Bio?.Length ?? 0)/2000 characters</small>
-                    </div>
+                    </FormField>
                 </div>
 
                 <div class="form-section">
@@ -93,7 +87,7 @@
                     </div>
                 </div>
                 <div class="form-actions">
-                    <button class="button" type="submit" disabled="@_saving">@(_saving ? "Saving…" : "Save profile")</button>
+                    <AppButton Type="submit" Loading="@_saving" LoadingText="Saving…">Save profile</AppButton>
                     <a class="button button--secondary" href="/musicians">Cancel</a>
                 </div>
                 @if (!string.IsNullOrWhiteSpace(_error))

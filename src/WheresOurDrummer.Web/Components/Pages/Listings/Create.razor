@@ -24,35 +24,32 @@
     }
     else if (IsEdit && _notFound)
     {
-        <div class="empty-state">
+        <ContentCard Class="empty-state">
             <h2>Listing not found</h2>
             <p>This listing doesn't exist, or it belongs to another band.</p>
             <a class="button" href="/listings/mine">Go to your listings</a>
-        </div>
+        </ContentCard>
     }
     else if (_bandProfileId is null)
     {
-        <div class="empty-state">
+        <ContentCard Class="empty-state">
             <h2>Create your band profile first</h2>
             <p>Listings are posted under your band's name, so you'll need a band profile before you can post one.</p>
             <a class="button" href="/@ProfileRoutes.CreateBand">Create a band profile</a>
-        </div>
+        </ContentCard>
     }
     else
     {
         <EditForm Model="_model" OnValidSubmit="SaveAsync" FormName="new-listing">
             <DataAnnotationsValidator />
-            <ValidationSummary class="validation-summary" />
+            <FormErrorSummary />
             <div class="form-panel">
                 <div class="form-section">
                     <h2>The role</h2>
-                    <div class="form-field">
-                        <label for="listing-title">Title *</label>
+                    <FormField TValue="string" Id="listing-title" Label="Title" For="() => _model.Title" Required="true">
                         <InputText id="listing-title" class="form-control" @bind-Value="_model.Title" maxlength="150" placeholder="e.g. Drummer wanted for weekend gigs" />
-                        <ValidationMessage For="() => _model.Title" />
-                    </div>
-                    <div class="form-field">
-                        <label for="listing-instrument">Instrument *</label>
+                    </FormField>
+                    <FormField TValue="int" Id="listing-instrument" Label="Instrument" For="() => _model.InstrumentId" Required="true">
                         <InputSelect id="listing-instrument" class="form-control" @bind-Value="_model.InstrumentId">
                             <option value="0">Choose an instrument…</option>
                             @foreach (var instrument in _instruments)
@@ -60,10 +57,8 @@
                                 <option value="@instrument.Id" @key="instrument.Id">@instrument.Name</option>
                             }
                         </InputSelect>
-                        <ValidationMessage For="() => _model.InstrumentId" />
-                    </div>
-                    <div class="form-field">
-                        <label for="listing-genre">Genre *</label>
+                    </FormField>
+                    <FormField TValue="int" Id="listing-genre" Label="Genre" For="() => _model.GenreId" Required="true">
                         <InputSelect id="listing-genre" class="form-control" @bind-Value="_model.GenreId">
                             <option value="0">Choose a genre…</option>
                             @foreach (var genre in _genres)
@@ -71,8 +66,7 @@
                                 <option value="@genre.Id" @key="genre.Id">@genre.Name</option>
                             }
                         </InputSelect>
-                        <ValidationMessage For="() => _model.GenreId" />
-                    </div>
+                    </FormField>
                     <fieldset class="form-field">
                         <legend>Listing type *</legend>
                         <InputRadioGroup @bind-Value="_model.ListingType">
@@ -90,21 +84,16 @@
 
                 <div class="form-section">
                     <h2>Details</h2>
-                    <div class="form-field">
-                        <label for="listing-location">Location</label>
+                    <FormField TValue="string" Id="listing-location" Label="Location" For="() => _model.Location">
                         <InputText id="listing-location" class="form-control" @bind-Value="_model.Location" maxlength="200" placeholder="City, region" />
-                        <ValidationMessage For="() => _model.Location" />
-                    </div>
-                    <div class="form-field">
-                        <label for="listing-description">Description</label>
+                    </FormField>
+                    <FormField TValue="string" Id="listing-description" Label="Description" For="() => _model.Description" HelpText="@($"{_model.Description?.Length ?? 0}/4000 characters")">
                         <InputTextArea id="listing-description" class="form-control" @bind-Value="_model.Description" maxlength="4000" rows="6" placeholder="Rehearsal schedule, experience level, gigs coming up..." />
-                        <small>@(_model.Description?.Length ?? 0)/4000 characters</small>
-                        <ValidationMessage For="() => _model.Description" />
-                    </div>
+                    </FormField>
                 </div>
 
                 <div class="form-actions">
-                    <button class="button" type="submit" disabled="@_saving">@SubmitLabel</button>
+                    <AppButton Type="submit" Loading="@_saving" LoadingText="@(IsEdit ? "Saving…" : "Posting…")">@(IsEdit ? "Save changes" : "Post listing")</AppButton>
                     <a class="button button--secondary" href="@CancelHref">Cancel</a>
                 </div>
                 @if (!string.IsNullOrWhiteSpace(_error))

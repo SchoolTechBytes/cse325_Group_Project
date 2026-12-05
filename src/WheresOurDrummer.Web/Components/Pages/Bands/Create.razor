@@ -26,24 +26,19 @@
     {
         <EditForm Model="_model" OnValidSubmit="SaveAsync" FormName="band-profile">
             <DataAnnotationsValidator />
-            <ValidationSummary class="validation-summary" />
+            <FormErrorSummary />
             <div class="form-panel">
                 <div class="form-section">
                     <h2>About your band</h2>
-                    <div class="form-field">
-                        <label for="band-name">Band name *</label>
+                    <FormField TValue="string" Id="band-name" Label="Band name" For="() => _model.Name" Required="true">
                         <InputText id="band-name" class="form-control" @bind-Value="_model.Name" maxlength="100" />
-                        <ValidationMessage For="() => _model.Name" />
-                    </div>
-                    <div class="form-field">
-                        <label for="band-location">Location</label>
+                    </FormField>
+                    <FormField TValue="string" Id="band-location" Label="Location" For="() => _model.Location">
                         <InputText id="band-location" class="form-control" @bind-Value="_model.Location" maxlength="200" placeholder="City, region" />
-                    </div>
-                    <div class="form-field">
-                        <label for="band-bio">Band description</label>
+                    </FormField>
+                    <FormField TValue="string" Id="band-bio" Label="Band description" For="() => _model.Bio" HelpText="@($"{_model.Bio?.Length ?? 0}/2000 characters")">
                         <InputTextArea id="band-bio" class="form-control" @bind-Value="_model.Bio" maxlength="2000" rows="6" placeholder="Tell musicians about your sound, members, influences, and what you're working on..." />
-                        <small>@(_model.Bio?.Length ?? 0)/2000 characters</small>
-                    </div>
+                    </FormField>
                 </div>
 
                 <div class="form-section">
@@ -61,7 +56,7 @@
                 </div>
 
                 <div class="form-actions">
-                    <button class="button" type="submit" disabled="@_saving">@(_saving ? "Saving…" : "Save band profile")</button>
+                    <AppButton Type="submit" Loading="@_saving" LoadingText="Saving…">Save band profile</AppButton>
                     <a class="button button--secondary" href="/bands">Cancel</a>
                 </div>
                 @if (!string.IsNullOrWhiteSpace(_error))
