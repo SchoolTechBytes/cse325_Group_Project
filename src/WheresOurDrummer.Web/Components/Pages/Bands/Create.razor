@@ -48,7 +48,7 @@
                         @foreach (var genre in _genres)
                         {
                             <label class="choice-item" @key="genre.Id">
-                                <input type="checkbox" checked="@_selectedGenreIds.Contains(genre.Id)" @onchange="e => Toggle(genre.Id, e)" />
+                                <input type="checkbox" name="_model.GenreIds" value="@genre.Id" checked="@_model.GenreIds.Contains(genre.Id)" @onchange="e => Toggle(genre.Id, e)" />
                                 <span>@genre.Name</span>
                             </label>
                         }
@@ -69,9 +69,12 @@
 </section>
 
 @code {
-    private readonly BandInput _model = new();
+    // Bound from the posted form when the page is submitted without an interactive circuit
+    // (e.g. before the circuit connects or after it drops). Null on a normal GET/interactive render.
+    [SupplyParameterFromForm(FormName = "band-profile")]
+    private BandInput _model { get; set; } = default!;
+
     private List<Genre> _genres = [];
-    private readonly HashSet<int> _selectedGenreIds = [];
     private BandProfile? _profile;
     private string? _userId;
     private bool _loading = true;
@@ -80,6 +83,10 @@
 
     protected override async Task OnInitializedAsync()
     {
+        var isPostback = _model is not null;
+        _model ??= new();
+        // The form binder leaves this null when no genre checkbox is ticked.
+        _model.GenreIds ??= [];
         var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
         _userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(_userId))
@@ -92,20 +99,24 @@
         _genres = await Db.Genres.AsNoTracking().OrderBy(x => x.Name).ToListAsync();
         _profile = await Db.BandProfiles.Include(x => x.Genres)
             .SingleOrDefaultAsync(x => x.UserId == _userId);
-        if (_profile is not null)
+        // Only prefill from the database on a fresh load; never overwrite values the user just posted.
+        if (_profile is not null && !isPostback)
         {
             _model.Name = _profile.Name;
             _model.Bio = _profile.Bio;
             _model.Location = _profile.Location;
-            foreach (var genre in _profile.Genres) _selectedGenreIds.Add(genre.Id);
+            _model.GenreIds = _profile.Genres.Select(x => x.Id).ToList();
         }
         _loading = false;
     }
 
     private void Toggle(int id, ChangeEventArgs args)
     {
-        if (args.Value is bool isChecked && isChecked) _selectedGenreIds.Add(id);
-        else _selectedGenreIds.Remove(id);
+        if (args.Value is bool isChecked && isChecked)
+        {
+            if (!_model.GenreIds.Contains(id)) _model.GenreIds.Add(id);
+        }
+        else _model.GenreIds.Remove(id);
     }
 
     private async Task SaveAsync()
@@ -118,10 +129,12 @@
             var profile = _profile ?? new BandProfile { UserId = _userId };
             if (profile.UserId != _userId) throw new UnauthorizedAccessException("You can only edit your own band profile.");
 
-            profile.Name = _model.Name.Trim();
-            profile.Bio = NullIfEmpty(_model.Bio);
-            profile.Location = NullIfEmpty(_model.Location);
-            profile.Genres = await Db.Genres.Where(x => _selectedGenreIds.Contains(x.Id)).ToListAsync();
+            var model = _model;
+            profile.Name = model.Name.Trim();
+            profile.Bio = NullIfEmpty(model.Bio);
+            profile.Location = NullIfEmpty(model.Location);
+            var genreIds = model.GenreIds;
+            profile.Genres = await Db.Genres.Where(x => genreIds.Contains(x.Id)).ToListAsync();
 
             if (_profile is null) Db.BandProfiles.Add(profile);
             await Db.SaveChangesAsync();
@@ -141,5 +154,6 @@
         [Required, StringLength(100, MinimumLength = 2)] public string Name { get; set; } = string.Empty;
         [StringLength(2000)] public string? Bio { get; set; }
         [StringLength(200)] public string? Location { get; set; }
+        public List<int> GenreIds { get; set; } = [];
     }
 }

@@ -54,7 +54,7 @@
                         @foreach (var instrument in _instruments)
                         {
                             <label class="choice-item" @key="instrument.Id">
-                                <input type="checkbox" checked="@_selectedInstrumentIds.Contains(instrument.Id)" @onchange="e => Toggle(_selectedInstrumentIds, instrument.Id, e)" />
+                                <input type="checkbox" name="_model.InstrumentIds" value="@instrument.Id" checked="@_model.InstrumentIds.Contains(instrument.Id)" @onchange="e => Toggle(_model.InstrumentIds, instrument.Id, e)" />
                                 <span>@instrument.Name</span>
                             </label>
                         }
@@ -68,7 +68,7 @@
                         @foreach (var genre in _genres)
                         {
                             <label class="choice-item" @key="genre.Id">
-                                <input type="checkbox" checked="@_selectedGenreIds.Contains(genre.Id)" @onchange="e => Toggle(_selectedGenreIds, genre.Id, e)" />
+                                <input type="checkbox" name="_model.GenreIds" value="@genre.Id" checked="@_model.GenreIds.Contains(genre.Id)" @onchange="e => Toggle(_model.GenreIds, genre.Id, e)" />
                                 <span>@genre.Name</span>
                             </label>
                         }
@@ -100,11 +100,13 @@
 </section>
 
 @code {
-    private readonly ProfileInput _model = new();
+    // Bound from the posted form when the page is submitted without an interactive circuit
+    // (e.g. before the circuit connects or after it drops). Null on a normal GET/interactive render.
+    [SupplyParameterFromForm(FormName = "musician-profile")]
+    private ProfileInput _model { get; set; } = default!;
+
     private List<Instrument> _instruments = [];
     private List<Genre> _genres = [];
-    private readonly HashSet<int> _selectedInstrumentIds = [];
-    private readonly HashSet<int> _selectedGenreIds = [];
     private MusicianProfile? _profile;
     private string? _userId;
     private bool _loading = true;
@@ -113,6 +115,11 @@
 
     protected override async Task OnInitializedAsync()
     {
+        var isPostback = _model is not null;
+        _model ??= new();
+        // The form binder leaves these null when no checkbox in the group is ticked.
+        _model.InstrumentIds ??= [];
+        _model.GenreIds ??= [];
         var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
         _userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(_userId))
@@ -128,18 +135,19 @@
             .Include(x => x.Instruments).Include(x => x.Genres).Include(x => x.SampleLinks)
             .SingleOrDefaultAsync(x => x.UserId == _userId);
 
-        if (_profile is not null)
+        // Only prefill on a fresh load; never overwrite values the user just posted.
+        if (!isPostback && _profile is not null)
         {
             _model.DisplayName = _profile.DisplayName;
             _model.Bio = _profile.Bio;
             _model.Location = _profile.Location;
             _model.ExperienceLevel = _profile.ExperienceLevel;
-            foreach (var item in _profile.Instruments) _selectedInstrumentIds.Add(item.Id);
-            foreach (var item in _profile.Genres) _selectedGenreIds.Add(item.Id);
+            _model.InstrumentIds = _profile.Instruments.Select(x => x.Id).ToList();
+            _model.GenreIds = _profile.Genres.Select(x => x.Id).ToList();
             var sample = _profile.SampleLinks.FirstOrDefault();
             if (sample is not null) { _model.SampleTitle = sample.Title; _model.SampleUrl = sample.Url; }
         }
-        else if (user.Identity?.Name is not null)
+        else if (!isPostback && user.Identity?.Name is not null)
         {
             _model.DisplayName = user.Identity.Name;
         }
@@ -147,9 +155,12 @@
         _loading = false;
     }
 
-    private static void Toggle(HashSet<int> selected, int id, ChangeEventArgs args)
+    private static void Toggle(List<int> selected, int id, ChangeEventArgs args)
     {
-        if (args.Value is bool isChecked && isChecked) selected.Add(id);
+        if (args.Value is bool isChecked && isChecked)
+        {
+            if (!selected.Contains(id)) selected.Add(id);
+        }
         else selected.Remove(id);
     }
 
@@ -168,8 +179,10 @@
             profile.Bio = NullIfEmpty(_model.Bio);
             profile.Location = NullIfEmpty(_model.Location);
             profile.ExperienceLevel = NullIfEmpty(_model.ExperienceLevel);
-            profile.Instruments = await Db.Instruments.Where(x => _selectedInstrumentIds.Contains(x.Id)).ToListAsync();
-            profile.Genres = await Db.Genres.Where(x => _selectedGenreIds.Contains(x.Id)).ToListAsync();
+            var instrumentIds = _model.InstrumentIds;
+            var genreIds = _model.GenreIds;
+            profile.Instruments = await Db.Instruments.Where(x => instrumentIds.Contains(x.Id)).ToListAsync();
+            profile.Genres = await Db.Genres.Where(x => genreIds.Contains(x.Id)).ToListAsync();
 
             if (!string.IsNullOrWhiteSpace(_model.SampleTitle) && !string.IsNullOrWhiteSpace(_model.SampleUrl))
             {
@@ -201,5 +214,7 @@
         [StringLength(50)] public string? ExperienceLevel { get; set; }
         [StringLength(150)] public string? SampleTitle { get; set; }
         [StringLength(500)] public string? SampleUrl { get; set; }
+        public List<int> InstrumentIds { get; set; } = [];
+        public List<int> GenreIds { get; set; } = [];
     }
 }
