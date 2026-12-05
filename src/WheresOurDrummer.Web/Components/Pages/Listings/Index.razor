@@ -19,7 +19,7 @@
 {
     <section aria-labelledby="your-listings-heading">
         <h2 id="your-listings-heading">Your listings</h2>
-        <ul class="card-grid" aria-label="Your listings">
+        <ul class="profile-grid profile-grid--list" aria-label="Your listings">
             @foreach (var listing in myListings)
             {
                 <ListingCard Listing="listing" ShowStatus="true" HeadingLevel="3" @key="listing.Id" />
@@ -40,7 +40,7 @@ else if (listings.Count == 0)
 else
 {
     <p role="status" class="visually-hidden">@listings.Count open @(listings.Count == 1 ? "listing" : "listings")</p>
-    <ul class="card-grid" aria-label="Open listings">
+    <ul class="profile-grid profile-grid--list" aria-label="Open listings">
         @foreach (var listing in listings)
         {
             <ListingCard Listing="listing" HeadingLevel="@(myListings is { Count: > 0 } ? 3 : 2)" @key="listing.Id" />

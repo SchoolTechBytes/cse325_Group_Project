@@ -381,17 +381,27 @@ main:focus {
     gap: .85rem;
 }
 
-.profile-card h2 {
+.profile-grid--list,
+.profile-card ul.tag-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.profile-card h2,
+.profile-card h3 {
     font-size: 1.15rem;
     margin: 0 0 .2rem;
 }
 
-.profile-card h2 a {
+.profile-card h2 a,
+.profile-card h3 a {
     color: var(--color-text);
     text-decoration: none;
 }
 
-.profile-card h2 a:hover {
+.profile-card h2 a:hover,
+.profile-card h3 a:hover {
     color: var(--color-primary);
 }
 

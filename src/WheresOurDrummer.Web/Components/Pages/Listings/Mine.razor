@@ -36,7 +36,7 @@ else
 {
     <p><a class="button" href="/listings/create">Post a listing</a></p>
     <p role="status" class="visually-hidden">@_listings.Count @(_listings.Count == 1 ? "listing" : "listings")</p>
-    <ul class="card-grid" aria-label="Your listings">
+    <ul class="profile-grid profile-grid--list" aria-label="Your listings">
         @foreach (var listing in _listings)
         {
             <ListingCard Listing="listing" ShowStatus="true" @key="listing.Id" />
