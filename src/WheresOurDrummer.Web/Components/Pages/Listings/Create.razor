@@ -121,6 +121,14 @@
 
     private bool IsEdit => Id is not null;
     private string CancelHref => IsEdit ? $"/listings/{Id}" : "/listings";
+    private string SubmitLabel => (IsEdit, _saving) switch
+    {
+        (true, true) => "Saving…",
+        (true, false) => "Save changes",
+        (false, true) => "Posting…",
+        (false, false) => "Post listing",
+    };
+
     protected override async Task OnParametersSetAsync()
     {
         _loading = true;
