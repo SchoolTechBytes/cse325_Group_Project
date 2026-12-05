@@ -56,24 +56,20 @@
                 </div>
             </div>
             <div class="form-floating mb-3">
-                <InputText type="@PasswordInputType" @bind-Value="Input.Password" @oninput="OnPasswordInput" id="Input.Password" class="form-control" autocomplete="new-password" aria-required="true" aria-describedby="Input.Password-error" placeholder="password" />
+                <InputText type="password" @bind-Value="Input.Password" @oninput="OnPasswordInput" id="Input.Password" class="form-control" autocomplete="new-password" aria-required="true" aria-describedby="Input.Password-error" placeholder="password" />
                 <label for="Input.Password">Password</label>
                 <div id="Input.Password-error">
                     <ValidationMessage For="() => Input.Password" class="text-danger" />
                 </div>
             </div>
             <div class="form-floating mb-3">
-                <InputText type="@PasswordInputType" @bind-Value="Input.ConfirmPassword" @oninput="OnConfirmPasswordInput" id="Input.ConfirmPassword" class="form-control" autocomplete="new-password" aria-required="true" aria-describedby="Input.ConfirmPassword-error Input.ConfirmPassword-match" placeholder="password" />
+                <InputText type="password" @bind-Value="Input.ConfirmPassword" @oninput="OnConfirmPasswordInput" id="Input.ConfirmPassword" class="form-control" autocomplete="new-password" aria-required="true" aria-describedby="Input.ConfirmPassword-error Input.ConfirmPassword-match" placeholder="password" />
                 <label for="Input.ConfirmPassword">Confirm Password</label>
                 <div id="Input.ConfirmPassword-error">
                     <ValidationMessage For="() => Input.ConfirmPassword" class="text-danger" />
                 </div>
             </div>
             <div id="Input.ConfirmPassword-match" class="form-text mb-3 @(PasswordMismatch ? "text-danger" : PasswordsMatch ? "text-success" : null)" aria-live="polite">@PasswordMatchMessage</div>
-            <div class="form-check mb-3">
-                <input id="show-passwords" class="form-check-input" type="checkbox" @bind="ShowPasswords" />
-                <label class="form-check-label" for="show-passwords">Show passwords</label>
-            </div>
             <button type="submit" class="w-100 btn btn-lg btn-primary">Register</button>
         </EditForm>
     </div>
@@ -90,9 +86,7 @@
     private IEnumerable<IdentityError>? identityErrors;
     private string passwordInput = string.Empty;
     private string confirmPasswordInput = string.Empty;
-    private bool ShowPasswords { get; set; }
 
-    private string PasswordInputType => ShowPasswords ? "text" : "password";
     private bool HasConfirmation => confirmPasswordInput.Length > 0;
     private bool PasswordsMatch => HasConfirmation && passwordInput == confirmPasswordInput;
     private bool PasswordMismatch => HasConfirmation && !PasswordsMatch;
